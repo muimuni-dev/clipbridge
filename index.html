@@ -119,7 +119,7 @@
                     <h1 class="font-bold text-base sm:text-lg tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
                         ClipBridge
                         <span class="text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Win ⇄ Mac ⇄ iOS ⇄ Android</span>
-                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R12</span>
+                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R14</span>
                     </h1>
                     <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">QR超圧縮・複数台同時リンク・自動送信・30秒消滅・テキスト整形搭載</p>
                 </div>
@@ -439,15 +439,15 @@
     <!-- フッター -->
     <footer class="py-4 px-4 text-center text-xs text-slate-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
         <span>Windows・Mac・iOS・Android対応 / 1回スキャンP2P接続・複数台同時リンク・自動送信・30秒消滅搭載</span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R12</span>
+        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R14</span>
     </footer>
 
     <script>
         /**
          * ClipBridge - Multi-Device Automated Cross-OS Clipboard & File Sync Application
-         * Version: Ver.20261207-R12 (One-Scan Automatic WebRTC Signaling via PeerJS)
+         * Version: Ver.20261207-R14 (Sandbox/Canvas WebSocket SecurityError Guard & Fallback)
          */
-        const APP_VERSION = 'Ver.20261207-R12';
+        const APP_VERSION = 'Ver.20261207-R14';
         const PINNED_STORAGE_KEY = 'clipbridge_pinned_items_v1';
         const CHUNK_SIZE = 16384;
 
@@ -666,6 +666,157 @@
         }
 
         // PWAインストールプロンプト
+        let deferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            els.pwaInstallBtn.classList.remove('hidden');
+            els.pwaInstallBtn.classList.add('flex');
+        });
+        els.pwaInstallBtn.addEventListener('click', async () => {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            const { outcome } = await deferredInstallPrompt.userChoice;
+            if (outcome === 'accepted') {
+                els.pwaInstallBtn.classList.add('hidden');
+                els.pwaInstallBtn.classList.remove('flex');
+            }
+            deferredInstallPrompt = null;
+        });
+
+        // --- 1. OS判定 ---
+        function detectOS() {
+            const ua = window.navigator.userAgent;
+            const platform = window.navigator.platform || '';
+            const maxTouchPoints = window.navigator.maxTouchPoints || 0;
+
+            if (/iPhone|iPod/.test(ua)) {
+                state.os = 'iOS (iPhone)';
+            } else if (/iPad/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) {
+                state.os = 'iPadOS';
+            } else if (/Android/.test(ua)) {
+                state.os = 'Android';
+            } else if (ua.indexOf('Win') !== -1) {
+                state.os = 'Windows';
+            } else if (ua.indexOf('Mac') !== -1) {
+                state.os = 'macOS';
+            } else if (ua.indexOf('Linux') !== -1) {
+                state.os = 'Linux';
+            }
+            els.osName.textContent = state.os;
+        }
+
+        // --- 2. 通知音・バイブレーション＆トースト通知 ---
+        function playFeedback(type = 'receive') {
+            if (!state.soundEnabled) return;
+            if (navigator.vibrate) {
+                navigator.vibrate(type === 'receive' ? [40, 30, 60] : 25);
+            }
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'receive') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+                    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.25);
+                } else {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.12);
+                }
+            } catch (e) {}
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-800 text-white border-slate-700',
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                warning: 'bg-amber-600 text-white border-amber-500',
+                error: 'bg-rose-600 text-white border-rose-500'
+            };
+            const icons = {
+                info: 'info',
+                success: 'check-circle',
+                warning: 'alert-triangle',
+                error: 'x-circle'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type]}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i>
+                <span>${message}</span>
+            `;
+            els.toastContainer.appendChild(toast);
+            lucide.createIcons({ root: toast });
+
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // --- 3. Web Crypto API (AES-256-GCM 合言葉暗号化) ---
+        async function deriveAesKey(passphrase, salt) {
+            const enc = new TextEncoder();
+            const keyMaterial = await crypto.subtle.importKey(
+                'raw', enc.encode(passphrase), { name: 'PBKDF2' }, false, ['deriveKey']
+            );
+            return crypto.subtle.deriveKey(
+                { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+                keyMaterial,
+                { name: 'AES-GCM', length: 256 },
+                false,
+                ['encrypt', 'decrypt']
+            );
+        }
+
+        async function encryptPayloadIfNeeded(payloadObj) {
+            const pass = els.encryptionPassphrase.value.trim();
+            if (!pass) return { encrypted: false, data: payloadObj };
+
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const key = await deriveAesKey(pass, salt);
+            const encoded = new TextEncoder().encode(JSON.stringify(payloadObj));
+            const cipherBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+
+            return {
+                encrypted: true,
+                salt: btoa(String.fromCharCode(...salt)),
+                iv: btoa(String.fromCharCode(...iv)),
+                cipher: btoa(String.fromCharCode(...new Uint8Array(cipherBuffer)))
+            };
+        }
+
+        async function decryptPayloadIfNeeded(packet) {
+            if (!packet.encrypted) return packet.data;
+            const pass = els.encryptionPassphrase.value.trim();
+            if (!pass) {
+                throw new Error('合言葉が設定されていないため復号できません');
+            }
+            const salt = Uint8Array.from(atob(packet.salt), c => c.charCodeAt(0));
+            const iv = Uint8Array.from(atob(packet.iv), c => c.charCodeAt(0));
+            const cipher = Uint8Array.from(atob(packet.cipher), c => c.charCodeAt(0));
+            const key = await deriveAesKey(pass, salt);
+            const decryptedBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+            return JSON.parse(new TextDecoder().decode(decryptedBuffer));
+        }
+
         // --- 4. 1回スキャン自動P2P接続（PeerJS WebRTC）＆ 複数台同時リンク管理 ---
         function generateShortPeerId() {
             const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -706,8 +857,17 @@
         }
 
         function initAutoSignalingPeer(autoJoinTargetId = null) {
-            if (typeof Peer === 'undefined') {
-                els.localSdpOutput.placeholder = 'PeerJS読込失敗（手動接続をご利用ください）';
+            // Canvas等のサンドボックスiFrame環境では外部WebSocketが禁止されているため手動モードへフォールバック
+            const isSandboxedFrame = (() => {
+                try {
+                    return window.self !== window.top || window.location.origin === 'null' || window.location.protocol === 'blob:';
+                } catch (e) {
+                    return true;
+                }
+            })();
+
+            if (typeof Peer === 'undefined' || isSandboxedFrame) {
+                createManualOfferFallback();
                 return;
             }
             if (state.myPeer) {
@@ -718,177 +878,61 @@
             els.localSdpOutput.value = '';
             els.localSdpOutput.placeholder = 'ワンステップ接続IDを発行中...';
 
-            const peer = new Peer(newId, {
-                debug: 0,
-                config: {
-                    iceServers: [
-                        { urls: 'stun:stun.l.google.com:19302' },
-                        { urls: 'stun:stun1.l.google.com:19302' }
-                    ]
-                }
-            });
-            state.myPeer = peer;
-
-            peer.on('open', (id) => {
-                state.myPeerId = id;
-                els.localSdpOutput.value = buildInvitePayload(id);
-                if (autoJoinTargetId) {
-                    connectToPeerById(autoJoinTargetId);
-                }
-            });
-
-            // 相手端末が1回スキャンして接続してきた時の自動受け入れ処理（返送QR不要）
-            peer.on('connection', (conn) => {
-                registerPeerJsConnection(conn);
-            });
-
-            peer.on('error', (err) => {
-                console.warn('PeerJS signaling notice:', err.type, err);
-                if (err.type === 'peer-unavailable') {
-                    showToast('指定された接続IDの端末が見つかりません。QRを再表示してお試しください', 'error');
-                } else if (err.type === 'unavailable-id') {
-                    initAutoSignalingPeer(autoJoinTargetId);
-                }
-            });
-        }
-
-        function connectToPeerById(targetId) {
-            if (!state.myPeer || !state.myPeer.open) {
-                showToast('接続準備中です。1秒後にもう一度お試しください', 'warning');
-                return;
-            }
-            if (targetId === state.myPeerId) {
-                showToast('自分自身のQRコードです。別の端末でスキャンしてください', 'warning');
-                return;
-            }
-            updateConnectionUI('connecting', `相手端末 (${targetId}) へ自動接続中...`);
-            const conn = state.myPeer.connect(targetId, {
-                reliable: true,
-                serialization: 'raw'
-            });
-            registerPeerJsConnection(conn);
-        }
-
-        function registerPeerJsConnection(conn) {
-            const peerObj = {
-                id: conn.peer + '_' + Date.now(),
-                rtc: conn.peerConnection || null,
-                dataChannel: {
-                    get readyState() { return conn.open ? 'open' : 'connecting'; },
-                    get bufferedAmount() { return (conn.dataChannel && conn.dataChannel.bufferedAmount) || 0; },
-                    send: (payloadStr) => conn.send(payloadStr)
-                },
-                remoteOS: '接続中デバイス'
-            };
-
-            conn.on('open', () => {
-                if (!state.peers.find(p => p.id === peerObj.id)) {
-                    state.peers.push(peerObj);
-                }
-                conn.send(JSON.stringify({
-                    type: 'handshake',
-                    os: state.os
-                }));
-                els.qrModal.classList.add('hidden');
-                els.remoteSdpInput.value = '';
-                refreshMultiDeviceUI();
-                showToast('1回スキャンでP2P接続が完了しました！', 'success');
-            });
-
-            conn.on('data', (rawData) => {
-                try {
-                    const str = typeof rawData === 'string' ? rawData : new TextDecoder().decode(rawData);
-                    const data = JSON.parse(str);
-                    if (data.type === 'handshake') {
-                        peerObj.remoteOS = data.os || '別デバイス';
-                        refreshMultiDeviceUI();
-                        return;
+            try {
+                const peer = new Peer(newId, {
+                    debug: 0,
+                    config: {
+                        iceServers: [
+                            { urls: 'stun:stun.l.google.com:19302' },
+                            { urls: 'stun:stun1.l.google.com:19302' }
+                        ]
                     }
-                    handleIncomingData(data);
-                } catch (e) {
-                    console.error('Failed to parse incoming PeerJS message:', e);
-                }
-            });
+                });
+                state.myPeer = peer;
 
-            conn.on('close', () => {
-                removePeer(peerObj.id);
-            });
-
-            conn.on('error', () => {
-                removePeer(peerObj.id);
-            });
-        }
-
-        function createPeerEntry() {
-            const config = {
-                iceServers: [
-                    { urls: 'stun:stun.l.google.com:19302' }
-                ]
-            };
-            const pc = new RTCPeerConnection(config);
-            const peerObj = {
-                id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
-                rtc: pc,
-                dataChannel: null,
-                remoteOS: '接続中デバイス'
-            };
-
-            pc.oniceconnectionstatechange = () => {
-                if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
-                    removePeer(peerObj.id);
-                }
-            };
-
-            pc.ondatachannel = (event) => {
-                attachDataChannel(peerObj, event.channel);
-            };
-
-            return peerObj;
-        }
-
-        function attachDataChannel(peerObj, channel) {
-            peerObj.dataChannel = channel;
-
-            channel.onopen = () => {
-                if (!state.peers.find(p => p.id === peerObj.id)) {
-                    state.peers.push(peerObj);
-                }
-                channel.send(JSON.stringify({
-                    type: 'handshake',
-                    os: state.os
-                }));
-                // 接続が確立したら表示中のQRモーダルを自動的に閉じる
-                els.qrModal.classList.add('hidden');
-                refreshMultiDeviceUI();
-                showToast(`${peerObj.remoteOS} とのP2P接続が確立しました！`, 'success');
-            };
-
-            channel.onmessage = (event) => {
-                try {
-                    const data = JSON.parse(event.data);
-                    if (data.type === 'handshake') {
-                        peerObj.remoteOS = data.os || '別デバイス';
-                        refreshMultiDeviceUI();
-                        return;
+                peer.on('open', (id) => {
+                    state.myPeerId = id;
+                    els.localSdpOutput.value = buildInvitePayload(id);
+                    if (autoJoinTargetId) {
+                        connectToPeerById(autoJoinTargetId);
                     }
-                    handleIncomingData(data);
-                } catch (e) {
-                    console.error('Failed to parse incoming message:', e);
-                }
-            };
+                });
 
-            channel.onclose = () => {
-                removePeer(peerObj.id);
-            };
+                // 相手端末が1回スキャンして接続してきた時の自動受け入れ処理（返送QR不要）
+                peer.on('connection', (conn) => {
+                    registerPeerJsConnection(conn);
+                });
+
+                peer.on('error', (err) => {
+                    console.warn('PeerJS signaling notice:', err.type, err);
+                    if (err.type === 'peer-unavailable') {
+                        showToast('指定された接続IDの端末が見つかりません。QRを再表示してお試しください', 'error');
+                    } else if (err.type === 'unavailable-id') {
+                        initAutoSignalingPeer(autoJoinTargetId);
+                    } else {
+                        createManualOfferFallback();
+                    }
+                });
+            } catch (secErr) {
+                console.warn('WebSocket signaling blocked in current environment, falling back to manual SDP:', secErr);
+                createManualOfferFallback();
+            }
         }
 
-        function removePeer(peerId) {
-            const idx = state.peers.findIndex(p => p.id === peerId);
-            if (idx !== -1) {
-                const removed = state.peers.splice(idx, 1)[0];
-                try { removed.rtc.close(); } catch (e) {}
-                refreshMultiDeviceUI();
-                showToast(`${removed.remoteOS} が切断されました`, 'warning');
+        async function createManualOfferFallback() {
+            try {
+                const peerObj = createPeerEntry();
+                state.pendingOfferPeer = peerObj;
+                const dc = peerObj.rtc.createDataChannel('clipbridge', { ordered: true });
+                attachDataChannel(peerObj, dc);
+
+                const offer = await peerObj.rtc.createOffer();
+                await peerObj.rtc.setLocalDescription(offer);
+                await waitForIceGathering(peerObj.rtc);
+
+                els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
+            } catch (e) {
+                els.localSdpOutput.placeholder = '「ID再発行」を押して接続コードを生成';
             }
         }
 
@@ -1046,129 +1090,6 @@
             } catch (err) {
                 console.error('Failed to process remote code:', err);
                 showToast('接続IDまたは招待URLの形式が正しくありません', 'error');
-            }
-        }
-
-        function openQrModal(modalMode = 'offer') {
-            const code = els.localSdpOutput.value.trim();
-            if (!code) {
-                showToast('先に「接続コードを発行」を押してください', 'warning');
-                return;
-            }
-            if (modalMode === 'answer') {
-                els.qrModalTitle.innerHTML = '<i data-lucide="qr-code" class="w-4 h-4 text-emerald-500 shrink-0"></i><span>② 応答用QRコード（1台目へ返送）</span>';
-                els.qrModalStepBadge.classList.remove('hidden');
-                els.qrModalDesc.innerHTML = '今度は<strong>1台目の端末（PC等）の「カメラ読取」</strong>でこのQRをスキャンしてください。（PCにカメラがない場合は下のボタンでコピーしてPCの②欄へ貼り付けてください）';
-            } else {
-                els.qrModalTitle.innerHTML = '<i data-lucide="qr-code" class="w-4 h-4 text-indigo-500 shrink-0"></i><span>① 接続用QRコードを表示中</span>';
-                els.qrModalStepBadge.classList.add('hidden');
-                els.qrModalDesc.textContent = '2台目の端末の「カメラ読取」ボタンでこのQRコードをスキャンしてください。';
-            }
-            lucide.createIcons({ root: els.qrModalTitle });
-
-            els.qrCodeContainer.innerHTML = '';
-            try {
-                if (typeof QRCode !== 'undefined') {
-                    new QRCode(els.qrCodeContainer, {
-                        text: code,
-                        width: 280,
-                        height: 280,
-                        colorDark: '#000000',
-                        colorLight: '#ffffff',
-                        correctLevel: QRCode.CorrectLevel.L
-                    });
-                } else {
-                    els.qrCodeContainer.innerHTML = '<p class="text-xs text-rose-500">QRライブラリの読み込みに失敗しました。下のボタンから直接コピーしてください。</p>';
-                }
-            } catch (e) {
-                els.qrCodeContainer.innerHTML = '<p class="text-xs text-amber-600">コード長がQR上限を超えています。下の「共有」または「コピー」ボタンから送信してください。</p>';
-            }
-            els.qrModal.classList.remove('hidden');
-        }
-
-        async function startQrScanner() {
-            if (typeof Html5Qrcode === 'undefined') {
-                showToast('QRスキャナーの読み込みに失敗しました', 'error');
-                return;
-            }
-            els.qrScannerModal.classList.remove('hidden');
-            try {
-                state.html5QrCode = new Html5Qrcode('qr-reader-view');
-                await state.html5QrCode.start(
-                    { facingMode: 'environment' },
-                    { fps: 12, qrbox: { width: 240, height: 240 } },
-                    async (decodedText) => {
-                        await stopQrScanner();
-                        els.remoteSdpInput.value = decodedText.trim();
-                        showToast('QRコードを読み取りました！自動接続します...', 'success');
-                        await acceptRemoteCode(true);
-                    },
-                    () => {}
-                );
-            } catch (err) {
-                console.error('Camera start failed:', err);
-                els.qrScannerModal.classList.add('hidden');
-                showToast('カメラを起動できませんでした。カメラ権限を許可するか手動で貼り付けてください', 'error');
-            }
-        }
-
-        async function stopQrScanner() {
-            if (state.html5QrCode) {
-                try {
-                    await state.html5QrCode.stop();
-                    state.html5QrCode.clear();
-                } catch (e) {}
-                state.html5QrCode = null;
-            }
-            els.qrScannerModal.classList.add('hidden');
-        }
-
-        async function acceptRemoteCode(autoOpenQrAfterAnswer = false) {
-            const raw = els.remoteSdpInput.value.trim();
-            if (!raw) {
-                showToast('相手の端末で生成されたコードを貼り付けてください', 'warning');
-                return;
-            }
-
-            try {
-                const parsed = await decodeCompactCode(raw);
-                if (!parsed.sdp) throw new Error('Invalid SDP payload');
-
-                if (parsed.sdp.type === 'offer') {
-                    updateConnectionUI('connecting', '軽量応答コードを生成中...');
-                    const peerObj = createPeerEntry();
-                    peerObj.remoteOS = parsed.os || '別デバイス';
-                    state.peers.push(peerObj);
-
-                    await peerObj.rtc.setRemoteDescription(new RTCSessionDescription(parsed.sdp));
-                    const answer = await peerObj.rtc.createAnswer();
-                    await peerObj.rtc.setLocalDescription(answer);
-                    await waitForIceGathering(peerObj.rtc);
-
-                    els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
-                    els.remoteSdpInput.value = '';
-
-                    if (autoOpenQrAfterAnswer) {
-                        showToast('応答QRコードを生成しました！1台目のカメラでスキャンしてください', 'success');
-                        openQrModal('answer');
-                    } else {
-                        showToast('応答コードを生成しました！左欄のコードを1台目の端末へ返してください', 'success');
-                    }
-
-                } else if (parsed.sdp.type === 'answer') {
-                    if (!state.pendingOfferPeer) {
-                        showToast('先に「接続コードを発行」を押してください', 'warning');
-                        return;
-                    }
-                    state.pendingOfferPeer.remoteOS = parsed.os || '別デバイス';
-                    await state.pendingOfferPeer.rtc.setRemoteDescription(new RTCSessionDescription(parsed.sdp));
-                    state.pendingOfferPeer = null;
-                    els.remoteSdpInput.value = '';
-                    refreshMultiDeviceUI();
-                }
-            } catch (err) {
-                console.error('Failed to process remote SDP:', err);
-                showToast(`接続エラー: ${err.message || 'コードの形式が正しくありません'}`, 'error');
             }
         }
 
