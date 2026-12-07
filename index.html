@@ -114,7 +114,7 @@
                     <h1 class="font-bold text-base sm:text-lg tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
                         ClipBridge
                         <span class="text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Win ⇄ Mac ⇄ iOS ⇄ Android</span>
-                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R7</span>
+                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R8</span>
                     </h1>
                     <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">QR超圧縮・複数台同時リンク・自動送信・30秒消滅・テキスト整形搭載</p>
                 </div>
@@ -434,19 +434,28 @@
     <!-- フッター -->
     <footer class="py-4 px-4 text-center text-xs text-slate-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
         <span>Windows・Mac・iOS・Android対応 / QR超圧縮・複数台同時リンク・自動送信・30秒消滅・検索搭載</span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R7</span>
+        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R8</span>
     </footer>
 
     <script>
         /**
          * ClipBridge - Multi-Device Automated Cross-OS Clipboard & File Sync Application
-         * Version: Ver.20261207-R7 (Ultra-Compact QR SDP Compression)
+         * Version: Ver.20261207-R8 (Base64URL Padding Fix & Robust SDP Decoder)
          */
-        const APP_VERSION = 'Ver.20261207-R7';
+        const APP_VERSION = 'Ver.20261207-R8';
         const PINNED_STORAGE_KEY = 'clipbridge_pinned_items_v1';
         const CHUNK_SIZE = 16384;
 
         lucide.createIcons();
+
+        // --- Base64URL パディング補完ユーティリティ ---
+        function fromBase64Url(b64url) {
+            let b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4 !== 0) {
+                b64 += '=';
+            }
+            return atob(b64);
+        }
 
         // --- SDP超圧縮・復元エンジン（QRコードのドット密度を劇的に下げて読み取り精度を最大化） ---
         function minifySdp(sdpObj) {
@@ -460,7 +469,6 @@
                 else if (line.startsWith('a=fingerprint:sha-256 ')) fp = line.slice(22);
                 else if (line.startsWith('a=setup:')) setup = line.slice(8);
                 else if (line.startsWith('a=candidate:')) {
-                    // UDPのhostとsrflxのみ抽出（TCPや重複を省いて大幅軽量化）
                     if (line.includes(' udp ') && (line.includes(' typ host') || line.includes(' typ srflx'))) {
                         const shortCand = line.slice(12).split(' generation ')[0];
                         if (!cands.includes(shortCand)) cands.push(shortCand);
@@ -524,12 +532,15 @@
         }
 
         async function decodeCompactCode(rawCode) {
-            const code = rawCode.trim();
+            // 改行や前後空白を完全に除去
+            const code = rawCode.replace(/\s+/g, '');
             if (code.startsWith('Z1_')) {
-                const b64 = code.slice(3).replace(/-/g, '+').replace(/_/g, '/');
-                const bin = atob(b64);
+                const bin = fromBase64Url(code.slice(3));
                 const bytes = new Uint8Array(bin.length);
                 for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                if (typeof DecompressionStream === 'undefined') {
+                    throw new Error('お使いのブラウザはDecompressionStreamに未対応です。最新のChrome/Safariをご利用ください');
+                }
                 const ds = new DecompressionStream('deflate-raw');
                 const writer = ds.writable.getWriter();
                 writer.write(bytes);
@@ -539,11 +550,11 @@
                 return { sdp: expandSdp(parsed), os: parsed.o || '別デバイス' };
             }
             if (code.startsWith('J1_')) {
-                const parsed = JSON.parse(decodeURIComponent(atob(code.slice(3))));
+                const parsed = JSON.parse(decodeURIComponent(fromBase64Url(code.slice(3))));
                 return { sdp: expandSdp(parsed), os: parsed.o || '別デバイス' };
             }
-            // 旧形式との互換維持
-            const legacy = JSON.parse(decodeURIComponent(atob(code)));
+            // 旧形式（R6以前）との互換維持
+            const legacy = JSON.parse(decodeURIComponent(fromBase64Url(code)));
             return { sdp: legacy.sdp, os: legacy.os || '別デバイス' };
         }
 
@@ -1069,7 +1080,7 @@
                 }
             } catch (err) {
                 console.error('Failed to process remote SDP:', err);
-                showToast('コードの形式が正しくありません。全体を漏れなくコピーしてください', 'error');
+                showToast(`接続エラー: ${err.message || 'コードの形式が正しくありません'}`, 'error');
             }
         }
 
