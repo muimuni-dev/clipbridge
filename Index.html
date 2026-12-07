@@ -1,0 +1,2373 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#6366f1">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="ClipBridge">
+    <title>ClipBridge - Win ⇄ Mac ⇄ iOS ⇄ Android クリップボード共有</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- QRCode.js (スマホ連携用QR生成) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Html5-QRCode (インアプリQRカメラ読み取り) -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- PeerJS (1回スキャン自動WebRTC接続用) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans JP', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#172033',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .light .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            border: 1px solid rgba(15, 23, 42, 0.08);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200 selection:bg-indigo-500 selection:text-white">
+
+    <!-- トースト通知エリア -->
+    <div id="toast-container" class="fixed bottom-5 right-5 left-5 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- QRコード表示モーダル（軽量・高精細拡大版） -->
+    <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl flex flex-col items-center text-center space-y-4">
+            <div class="w-full flex items-center justify-between gap-2">
+                <h3 id="qr-modal-title" class="font-bold text-base flex items-center gap-2 text-left">
+                    <i data-lucide="qr-code" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+                    <span>1回スキャン接続用 QRコード</span>
+                </h3>
+                <button id="close-qr-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="qr-modal-step-badge" class="w-full py-2 px-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-bold">
+                ⚡ 読み取り1回だけで自動接続（返送QRは不要です）
+            </div>
+            <p id="qr-modal-desc" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                相手端末の「カメラ読取」ボタン、またはスマホの標準カメラでスキャンすると即座に接続が完了します。
+            </p>
+            <div id="qr-code-container" class="p-5 bg-white rounded-2xl shadow-inner border border-slate-200 flex items-center justify-center min-h-[280px] min-w-[280px]"></div>
+            <button id="qr-copy-fallback-btn" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">
+                接続ID / 招待リンクをコピー
+            </button>
+        </div>
+    </div>
+
+    <!-- QRコードカメラ読み取りモーダル -->
+    <div id="qr-scanner-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl flex flex-col items-center text-center space-y-4">
+            <div class="w-full flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="camera" class="w-4 h-4 text-purple-500"></i>
+                    <span>相手端末のQRコードをスキャン</span>
+                </h3>
+                <button id="close-scanner-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+                カメラの枠内に相手のQRコードを映すと、自動的に読み取って応答QRを生成します。
+            </p>
+            <div id="qr-reader-view" class="w-full rounded-xl overflow-hidden bg-black min-h-[260px]"></div>
+            <button id="cancel-scanner-btn" class="w-full py-2 px-4 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium">
+                キャンセル
+            </button>
+        </div>
+    </div>
+
+    <!-- ヘッダー -->
+    <header class="border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20 shrink-0">
+                    <i data-lucide="arrow-left-right" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base sm:text-lg tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        ClipBridge
+                        <span class="text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Win ⇄ Mac ⇄ iOS ⇄ Android</span>
+                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R17</span>
+                    </h1>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">Googleアカウント自動同期・QR超圧縮・複数台同時リンク・自動送信搭載</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- 通知音・バイブレーション切替ボタン -->
+                <button id="sound-toggle-btn" class="p-2 rounded-lg text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors" title="受信時の通知音・バイブレーション切替 (現在: ON)">
+                    <i data-lucide="volume-2" class="w-4 h-4"></i>
+                </button>
+
+                <!-- PWAアプリインストールボタン -->
+                <button id="pwa-install-btn" class="hidden items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition-colors">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>アプリ化</span>
+                </button>
+
+                <!-- 現在のOSバッジ -->
+                <div id="os-badge" class="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
+                    <span id="os-name">Detecting OS...</span>
+                </div>
+
+                <!-- テーマ切替ボタン -->
+                <button id="theme-toggle" class="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" title="テーマ切り替え">
+                    <i data-lucide="sun" class="w-5 h-5 hidden dark:block"></i>
+                    <i data-lucide="moon" class="w-5 h-5 block dark:hidden"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+
+        <!-- 接続パネル -->
+        <section class="glass-panel rounded-2xl p-5 sm:p-6 shadow-sm">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                        <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+                        <h2 class="font-semibold text-base" id="connection-status-text">デバイス接続待機中</h2>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400" id="connection-subtext">
+                        外部サーバー不要の直接P2P通信（QRコード超圧縮対応・複数台同時リンク）に対応しています。
+                    </p>
+                </div>
+
+                <!-- 接続モード切替タブ -->
+                <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700 self-start md:self-auto">
+                    <button id="mode-google-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow-sm transition-all flex items-center gap-1.5">
+                        <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+                        <span>Googleアカウント同期</span>
+                    </button>
+                    <button id="mode-manual-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all">
+                        QR / 直接P2P接続
+                    </button>
+                    <button id="mode-local-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all">
+                        同端末テスト (タブ間)
+                    </button>
+                </div>
+            </div>
+
+            <!-- モード0: Googleアカウント自動同期パネル（QR不要・同アカウント自動リンク） -->
+            <div id="google-sync-panel" class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <div class="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                                <span>同じGoogleアカウントの端末を自動リンク（QRコード不要）</span>
+                            </h3>
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                同じGoogleアカウント（メールアドレス）と合言葉を各端末で入力すると、QR操作なしで自動的に全端末がつながります。
+                            </p>
+                        </div>
+                        <button id="google-oauth-btn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-600 text-xs font-medium shadow-sm transition-colors items-center gap-2 shrink-0">
+                            <span class="font-bold text-indigo-500">G</span>
+                            <span>Googleでログイン</span>
+                        </button>
+                    </div>
+
+                    <form id="google-account-sync-form" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end" autocomplete="on">
+                        <div class="sm:col-span-5">
+                            <label for="google-email-input" class="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">Googleアカウント (Gmail等)</label>
+                            <input type="email" id="google-email-input" name="username" autocomplete="username" required placeholder="example@gmail.com"
+                                class="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div class="sm:col-span-4">
+                            <label for="google-pin-input" class="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">同期パスコード (全端末共通)</label>
+                            <input type="password" id="google-pin-input" name="password" autocomplete="current-password" required placeholder="4桁以上の任意の合言葉"
+                                class="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div class="sm:col-span-3 flex gap-1.5">
+                            <button type="submit" id="google-sync-connect-btn" class="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-sm transition-colors flex items-center justify-center gap-1.5">
+                                <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+                                <span>自動リンク開始</span>
+                            </button>
+                        </div>
+                    </form>
+                    <p class="text-[10px] text-slate-400 dark:text-slate-500">
+                        💡 Chrome / Safariの「パスワードを保存」を押しておくと、同じGoogleアカウントでログイン中の他端末でも自動入力されて即座に接続できます。
+                    </p>
+                </div>
+            </div>
+
+            <!-- モード1: 直接P2P接続（1回スキャン自動接続 ＆ 複数台追加対応） -->
+            <div id="manual-p2p-panel" class="hidden mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- ステップ1: 接続ID / QR表示側 -->
+                    <div class="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">① 1台目の端末 (QR表示・共有)</span>
+                            <button id="create-offer-btn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                                <span>ID再発行</span>
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                            自動発行された接続IDを「QR」で相手カメラに1回映すだけで即座につながります。
+                        </p>
+                        <div class="flex gap-1.5">
+                            <input type="text" id="local-sdp-output" readonly placeholder="接続IDを自動生成中..." 
+                                class="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 focus:outline-none">
+                            <button id="show-qr-btn" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="1回スキャン用QR表示">
+                                <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+                                <span>QR</span>
+                            </button>
+                            <button id="share-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="LINE・AirDrop・メール等で共有">
+                                <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                                <span>共有</span>
+                            </button>
+                            <button id="copy-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-medium transition-colors shrink-0">
+                                コピー
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ステップ2: 相手QRスキャン・ID入力側 -->
+                    <div class="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">② 2台目の端末 (カメラ読取・接続)</span>
+                            <div class="flex items-center gap-1.5">
+                                <button id="scan-qr-btn" class="px-2.5 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 border border-purple-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0">
+                                    <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                                    <span>カメラ読取</span>
+                                </button>
+                                <button id="accept-sdp-btn" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0">
+                                    <i data-lucide="link" class="w-3.5 h-3.5"></i>
+                                    <span>接続</span>
+                                </button>
+                            </div>
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                            「カメラ読取」で相手のQRを映す（またはIDを貼り付けて接続）だけで完了します。
+                        </p>
+                        <input type="text" id="remote-sdp-input" placeholder="相手の接続ID または 招待URL をペースト..." 
+                            class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-purple-500">
+                    </div>
+                </div>
+
+                <!-- 合言葉（AES-GCM追加暗号化）バー -->
+                <div class="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                        <i data-lucide="shield-check" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+                        <span>追加暗号化（AES-256-GCM 合言葉）:</span>
+                    </div>
+                    <div class="flex items-center gap-2 flex-1 max-w-md">
+                        <input type="password" id="encryption-passphrase" placeholder="任意（双方に同じ合言葉を入れると通信を二重暗号化）" 
+                            class="flex-1 px-2.5 py-1 text-xs rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <span id="encryption-status-badge" class="text-[11px] px-2 py-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 shrink-0">標準暗号化</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- モード2: 同端末タブ間同期（BroadcastChannel） -->
+            <div id="local-bc-panel" class="hidden mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                <p class="text-xs text-slate-600 dark:text-slate-300">
+                    このページを別のブラウザタブで開くと、自動的にリンクしてクリップボード共有の動作テストができます。
+                </p>
+                <span class="text-xs px-2.5 py-1 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 font-mono">
+                    Channel: clipbridge-local-sync
+                </span>
+            </div>
+
+            <!-- 接続済みデバイス一覧 & オプション -->
+            <div id="connected-bar" class="hidden mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <span class="text-slate-500 dark:text-slate-400">リンク中デバイス:</span>
+                        <div id="connected-devices-list" class="flex flex-wrap items-center gap-1.5"></div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-4">
+                        <label class="flex items-center gap-2 text-xs cursor-pointer select-none" title="コピー操作を検知して自動で相手端末へ一斉送信します">
+                            <input type="checkbox" id="auto-push-toggle" class="rounded text-indigo-600 focus:ring-indigo-500 bg-slate-200 dark:bg-slate-700 border-transparent">
+                            <span class="font-medium text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+                                <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                                <span>コピー検知で自動送信</span>
+                            </span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs cursor-pointer select-none">
+                            <input type="checkbox" id="auto-copy-toggle" checked class="rounded text-indigo-600 focus:ring-indigo-500 bg-slate-200 dark:bg-slate-700 border-transparent">
+                            <span>受信時に自動でクリップボードへコピー</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- メイン操作エリア（2カラム） -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+            
+            <!-- 左カラム：送信・ペースト・ファイルD&Dエリア -->
+            <div class="lg:col-span-5 flex flex-col gap-4">
+                <div id="drop-zone-panel" class="glass-panel rounded-2xl p-5 flex-1 flex flex-col shadow-sm transition-all border-2 border-transparent">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h3 class="font-semibold text-sm flex items-center gap-2">
+                            <i data-lucide="send" class="w-4 h-4 text-indigo-500"></i>
+                            <span>送信 (テキスト・画像・ファイル)</span>
+                        </h3>
+                        <div class="flex items-center gap-1.5">
+                            <label for="any-file-input" class="cursor-pointer text-xs px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium transition-colors flex items-center gap-1.5" title="PDF・ZIP・画像・動画など任意のファイルを選択">
+                                <i data-lucide="paperclip" class="w-3.5 h-3.5 text-purple-500"></i>
+                                <span>ファイル</span>
+                            </label>
+                            <input type="file" id="any-file-input" class="hidden">
+
+                            <button id="paste-from-clip-btn" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium transition-colors flex items-center gap-1.5">
+                                <i data-lucide="clipboard-paste" class="w-3.5 h-3.5 text-indigo-500"></i>
+                                <span>貼付</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                        テキスト・スクショの貼付（<kbd class="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-200 dark:bg-slate-800 rounded border border-slate-300 dark:border-slate-700">Ctrl+V</kbd> / <kbd class="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-200 dark:bg-slate-800 rounded border border-slate-300 dark:border-slate-700">⌘+V</kbd>）または、PDF・ZIP・写真などの<strong>ファイルをドラッグ＆ドロップ</strong>して直接送信できます。
+                    </p>
+
+                    <!-- テキスト＆画像・ファイルプレビューエリア -->
+                    <div class="relative flex-1 flex flex-col min-h-[190px]">
+                        <textarea id="send-textarea" placeholder="テキストを入力・ペースト、またはファイルをここにドラッグ＆ドロップ..." 
+                            class="w-full flex-1 p-3.5 rounded-xl bg-slate-100/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none text-sm leading-relaxed"></textarea>
+                        
+                        <!-- 画像プレビューオーバーレイ -->
+                        <div id="image-preview-box" class="hidden absolute inset-0 rounded-xl bg-slate-900/95 p-3 flex flex-col items-center justify-center border border-indigo-500/50">
+                            <img id="image-preview-el" src="" alt="Preview" class="max-h-36 max-w-full object-contain rounded-lg shadow-md mb-2">
+                            <div class="flex items-center gap-2">
+                                <span id="image-size-label" class="text-xs text-slate-400"></span>
+                                <button id="clear-image-btn" class="text-xs px-2 py-1 rounded bg-rose-500/20 text-rose-400 hover:bg-rose-500/30">取消</button>
+                            </div>
+                        </div>
+
+                        <!-- 汎用ファイルプレビューオーバーレイ -->
+                        <div id="file-preview-box" class="hidden absolute inset-0 rounded-xl bg-slate-900/95 p-4 flex flex-col items-center justify-center text-center border border-purple-500/50 space-y-2.5">
+                            <div class="w-12 h-12 rounded-2xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
+                                <i data-lucide="file-archive" class="w-6 h-6"></i>
+                            </div>
+                            <div class="max-w-full px-2">
+                                <p id="file-name-label" class="text-sm font-medium text-white truncate"></p>
+                                <p id="file-meta-label" class="text-xs text-slate-400 mt-0.5"></p>
+                            </div>
+                            <button id="clear-file-btn" class="text-xs px-3 py-1 rounded-lg bg-rose-500/20 text-rose-400 hover:bg-rose-500/30">ファイル取消</button>
+                        </div>
+                    </div>
+
+                    <!-- シークレット（30秒自動消滅）送信オプション -->
+                    <div class="mt-3 flex items-center justify-between px-3 py-2 rounded-xl bg-rose-500/5 border border-rose-500/20">
+                        <label class="flex items-center gap-2 text-xs cursor-pointer select-none text-slate-700 dark:text-slate-300">
+                            <input type="checkbox" id="ephemeral-toggle" class="rounded text-rose-600 focus:ring-rose-500 bg-slate-200 dark:bg-slate-700 border-transparent">
+                            <span class="flex items-center gap-1.5 font-medium">
+                                <i data-lucide="flame" class="w-3.5 h-3.5 text-rose-500"></i>
+                                <span>シークレット送信 (30秒後に自動消去)</span>
+                            </span>
+                        </label>
+                        <span class="text-[10px] text-rose-500 font-medium hidden sm:inline">パスワード・認証コード向け</span>
+                    </div>
+
+                    <!-- 転送プログレスバー -->
+                    <div id="transfer-progress-box" class="hidden mt-3 space-y-1">
+                        <div class="flex justify-between text-[11px] text-slate-400">
+                            <span id="transfer-progress-label">転送中...</span>
+                            <span id="transfer-progress-percent">0%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div id="transfer-progress-bar" class="h-full bg-indigo-500 transition-all duration-150" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <div class="mt-3 flex items-center justify-between gap-2">
+                        <button id="clear-input-btn" class="px-3 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                            クリア
+                        </button>
+                        <button id="send-btn" class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium shadow-md shadow-indigo-600/20 transition-all flex items-center justify-center gap-2">
+                            <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
+                            <span>接続中の全端末へ送信</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右カラム：ピン留め定型文 ＆ 共有履歴タイムライン -->
+            <div class="lg:col-span-7 flex flex-col gap-4">
+                
+                <!-- ピン留め定型文セクション -->
+                <div id="pinned-section" class="hidden glass-panel rounded-2xl p-4 shadow-sm border border-amber-500/30">
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h3 class="font-semibold text-xs flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                            <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+                            <span>ピン留め定型文（ブラウザに保存・消去保護）</span>
+                            <span id="pinned-count" class="px-1.5 py-0.2 rounded-full bg-amber-500/10 text-[11px]">0</span>
+                        </h3>
+                    </div>
+                    <div id="pinned-list" class="space-y-2 max-h-40 overflow-y-auto pr-1"></div>
+                </div>
+
+                <!-- 履歴タイムライン -->
+                <div class="glass-panel rounded-2xl p-5 flex-1 flex flex-col shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h3 class="font-semibold text-sm flex items-center gap-2">
+                            <i data-lucide="history" class="w-4 h-4 text-purple-500"></i>
+                            <span>共有クリップボード履歴</span>
+                            <span id="history-count" class="text-xs px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">0</span>
+                        </h3>
+                        <button id="clear-history-btn" class="text-xs text-slate-400 hover:text-rose-500 transition-colors flex items-center gap-1">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            <span>履歴削除</span>
+                        </button>
+                    </div>
+
+                    <!-- 履歴検索＆種別フィルタバー -->
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-3">
+                        <div class="relative flex-1">
+                            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="history-search-input" placeholder="履歴を検索 (キーワード・ファイル名)..." 
+                                class="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-slate-100/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div id="history-filter-tabs" class="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                            <button data-filter="all" class="filter-tab-btn px-2 py-1 rounded text-[11px] font-medium bg-indigo-600 text-white shrink-0">すべて</button>
+                            <button data-filter="text" class="filter-tab-btn px-2 py-1 rounded text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white shrink-0">テキスト</button>
+                            <button data-filter="url" class="filter-tab-btn px-2 py-1 rounded text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white shrink-0">URL</button>
+                            <button data-filter="image" class="filter-tab-btn px-2 py-1 rounded text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white shrink-0">画像</button>
+                            <button data-filter="file" class="filter-tab-btn px-2 py-1 rounded text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white shrink-0">ファイル</button>
+                        </div>
+                    </div>
+
+                    <!-- 履歴リスト -->
+                    <div id="history-list" class="flex-1 overflow-y-auto space-y-3 max-h-[400px] pr-1">
+                        <!-- 空の状態 -->
+                        <div id="empty-state" class="h-full min-h-[220px] flex flex-col items-center justify-center text-center p-6 text-slate-400">
+                            <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center mb-3">
+                                <i data-lucide="clipboard-list" class="w-6 h-6 text-slate-400"></i>
+                            </div>
+                            <p class="text-sm font-medium text-slate-600 dark:text-slate-300">履歴はまだありません</p>
+                            <p class="text-xs mt-1 max-w-xs">テキスト・URL・画像・各種ファイルを送信するとここに表示されます。よく使う項目は「ピン留め」で固定できます。</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- フッター -->
+    <footer class="py-4 px-4 text-center text-xs text-slate-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
+        <span>Windows・Mac・iOS・Android対応 / Googleアカウント自動同期・1回スキャンP2P接続・自動送信搭載</span>
+        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R17</span>
+    </footer>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 環境にFirebase設定が提供されている場合のみクラウドGoogleログイン同期を有効化
+        window.__clipBridgeCloud = null;
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+            try {
+                const fbApp = initializeApp(JSON.parse(__firebase_config));
+                const fbAuth = getAuth(fbApp);
+                const fbDb = getFirestore(fbApp);
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'clipbridge-default';
+                window.__clipBridgeCloud = { fbAuth, fbDb, appId, GoogleAuthProvider, signInWithPopup, signInWithCustomToken, onAuthStateChanged, collection, addDoc, onSnapshot };
+            } catch (e) {
+                console.warn('Firebase init skipped:', e);
+            }
+        }
+    </script>
+
+    <script>
+        /**
+         * ClipBridge - Multi-Device Automated Cross-OS Clipboard & File Sync Application
+         * Version: Ver.20261207-R17 (Restore state, els & SDP helpers)
+         */
+        const APP_VERSION = 'Ver.20261207-R17';
+        const PINNED_STORAGE_KEY = 'clipbridge_pinned_items_v1';
+        const CHUNK_SIZE = 16384;
+
+        lucide.createIcons();
+
+        // --- Base64URL パディング補完ユーティリティ ---
+        function fromBase64Url(b64url) {
+            let b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4 !== 0) {
+                b64 += '=';
+            }
+            return atob(b64);
+        }
+
+        // --- SDP超圧縮・復元エンジン ---
+        function minifySdp(sdpObj) {
+            const lines = sdpObj.sdp.split(/\r?\n/);
+            let ufrag = '', pwd = '', fp = '', setup = 'actpass';
+            const cands = [];
+
+            for (const line of lines) {
+                if (line.startsWith('a=ice-ufrag:')) ufrag = line.slice(12);
+                else if (line.startsWith('a=ice-pwd:')) pwd = line.slice(10);
+                else if (line.startsWith('a=fingerprint:sha-256 ')) fp = line.slice(22);
+                else if (line.startsWith('a=setup:')) setup = line.slice(8);
+                else if (line.startsWith('a=candidate:')) {
+                    if (line.includes(' udp ') && (line.includes(' typ host') || line.includes(' typ srflx'))) {
+                        const shortCand = line.slice(12).split(' generation ')[0];
+                        if (!cands.includes(shortCand)) cands.push(shortCand);
+                    }
+                }
+            }
+            return {
+                t: sdpObj.type === 'offer' ? 'o' : 'a',
+                u: ufrag,
+                p: pwd,
+                f: fp,
+                s: setup,
+                c: cands.slice(0, 6)
+            };
+        }
+
+        function expandSdp(minObj) {
+            const type = minObj.t === 'o' ? 'offer' : 'answer';
+            const candLines = (minObj.c || []).map(c => `a=candidate:${c}`).join('\r\n');
+            const sdp = [
+                'v=0',
+                'o=- 1 2 IN IP4 127.0.0.1',
+                's=-',
+                't=0 0',
+                'a=group:BUNDLE 0',
+                'a=msid-semantic: WMS',
+                'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+                'c=IN IP4 0.0.0.0',
+                `a=ice-ufrag:${minObj.u}`,
+                `a=ice-pwd:${minObj.p}`,
+                'a=ice-options:trickle',
+                `a=fingerprint:sha-256 ${minObj.f}`,
+                `a=setup:${minObj.s || (type === 'offer' ? 'actpass' : 'active')}`,
+                'a=mid:0',
+                'a=sctp-port:5000',
+                'a=max-message-size:262144',
+                candLines,
+                ''
+            ].filter(Boolean).join('\r\n');
+            return { type, sdp };
+        }
+
+        async function encodeCompactCode(sdpObj, osName) {
+            const compactObj = {
+                ...minifySdp(sdpObj),
+                o: osName
+            };
+            const jsonStr = JSON.stringify(compactObj);
+            if (typeof CompressionStream !== 'undefined') {
+                const cs = new CompressionStream('deflate-raw');
+                const writer = cs.writable.getWriter();
+                writer.write(new TextEncoder().encode(jsonStr));
+                writer.close();
+                const buf = await new Response(cs.readable).arrayBuffer();
+                const bytes = new Uint8Array(buf);
+                let bin = '';
+                for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                return 'Z1_' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            }
+            return 'J1_' + btoa(encodeURIComponent(jsonStr));
+        }
+
+        async function decodeCompactCode(rawCode) {
+            const code = rawCode.replace(/\s+/g, '');
+            if (code.startsWith('Z1_')) {
+                const bin = fromBase64Url(code.slice(3));
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                const ds = new DecompressionStream('deflate-raw');
+                const writer = ds.writable.getWriter();
+                writer.write(bytes);
+                writer.close();
+                const buf = await new Response(ds.readable).arrayBuffer();
+                const parsed = JSON.parse(new TextDecoder().decode(buf));
+                return { sdp: expandSdp(parsed), os: parsed.o || '別デバイス' };
+            }
+            if (code.startsWith('J1_')) {
+                const parsed = JSON.parse(decodeURIComponent(fromBase64Url(code.slice(3))));
+                return { sdp: expandSdp(parsed), os: parsed.o || '別デバイス' };
+            }
+            const legacy = JSON.parse(decodeURIComponent(fromBase64Url(code)));
+            return { sdp: legacy.sdp, os: legacy.os || '別デバイス' };
+        }
+
+        // --- PWA マニフェスト（Web Share Target API対応）の動的生成 ---
+        function setupPwaManifest() {
+            const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#6366f1"/><path d="M150 200h212m0 0l-52-52m52 52l-52 52M362 312H150m0 0l52-52m-52 52l52 52" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+            const iconUrl = 'data:image/svg+xml;base64,' + btoa(svgIcon);
+            const manifest = {
+                name: 'ClipBridge - クロスOS クリップボード共有',
+                short_name: 'ClipBridge',
+                start_url: './index.html',
+                display: 'standalone',
+                background_color: '#090d16',
+                theme_color: '#6366f1',
+                icons: [{ src: iconUrl, sizes: '512x512', type: 'image/svg+xml' }],
+                share_target: {
+                    action: './index.html',
+                    method: 'GET',
+                    params: {
+                        title: 'shared_title',
+                        text: 'shared_text',
+                        url: 'shared_url'
+                    }
+                }
+            };
+            const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+            const link = document.createElement('link');
+            link.rel = 'manifest';
+            link.href = URL.createObjectURL(blob);
+            document.head.appendChild(link);
+        }
+
+        // --- 状態管理 ---
+        const state = {
+            os: 'Unknown',
+            mode: 'google',
+            myPeer: null,
+            myPeerId: null,
+            peers: [],
+            pendingOfferPeer: null,
+            bc: null,
+            pendingImageBase64: null,
+            pendingFile: null,
+            history: [],
+            pinnedItems: [],
+            incomingChunks: {},
+            soundEnabled: true,
+            html5QrCode: null,
+            searchQuery: '',
+            filterType: 'all',
+            lastKnownClipboardText: '',
+            autoPushTimer: null,
+            googleRoomHash: null,
+            googleSlotIndex: 0,
+            cloudUser: null,
+            cloudUnsubscribe: null,
+            seenCloudIds: new Set()
+        };
+
+        // --- DOM要素の取得 ---
+        const els = {
+            osName: document.getElementById('os-name'),
+            soundToggleBtn: document.getElementById('sound-toggle-btn'),
+            pwaInstallBtn: document.getElementById('pwa-install-btn'),
+            themeToggle: document.getElementById('theme-toggle'),
+            modeGoogleBtn: document.getElementById('mode-google-btn'),
+            modeManualBtn: document.getElementById('mode-manual-btn'),
+            modeLocalBtn: document.getElementById('mode-local-btn'),
+            googleSyncPanel: document.getElementById('google-sync-panel'),
+            googleOauthBtn: document.getElementById('google-oauth-btn'),
+            googleAccountSyncForm: document.getElementById('google-account-sync-form'),
+            googleEmailInput: document.getElementById('google-email-input'),
+            googlePinInput: document.getElementById('google-pin-input'),
+            googleSyncConnectBtn: document.getElementById('google-sync-connect-btn'),
+            manualP2pPanel: document.getElementById('manual-p2p-panel'),
+            localBcPanel: document.getElementById('local-bc-panel'),
+            createOfferBtn: document.getElementById('create-offer-btn'),
+            localSdpOutput: document.getElementById('local-sdp-output'),
+            showQrBtn: document.getElementById('show-qr-btn'),
+            shareSdpBtn: document.getElementById('share-sdp-btn'),
+            copySdpBtn: document.getElementById('copy-sdp-btn'),
+            qrModal: document.getElementById('qr-modal'),
+            closeQrModal: document.getElementById('close-qr-modal'),
+            qrCodeContainer: document.getElementById('qr-code-container'),
+            qrCopyFallbackBtn: document.getElementById('qr-copy-fallback-btn'),
+            scanQrBtn: document.getElementById('scan-qr-btn'),
+            qrScannerModal: document.getElementById('qr-scanner-modal'),
+            closeScannerModal: document.getElementById('close-scanner-modal'),
+            cancelScannerBtn: document.getElementById('cancel-scanner-btn'),
+            remoteSdpInput: document.getElementById('remote-sdp-input'),
+            acceptSdpBtn: document.getElementById('accept-sdp-btn'),
+            encryptionPassphrase: document.getElementById('encryption-passphrase'),
+            encryptionStatusBadge: document.getElementById('encryption-status-badge'),
+            statusDot: document.getElementById('status-dot'),
+            statusText: document.getElementById('connection-status-text'),
+            connectedBar: document.getElementById('connected-bar'),
+            connectedDevicesList: document.getElementById('connected-devices-list'),
+            autoPushToggle: document.getElementById('auto-push-toggle'),
+            autoCopyToggle: document.getElementById('auto-copy-toggle'),
+            dropZonePanel: document.getElementById('drop-zone-panel'),
+            anyFileInput: document.getElementById('any-file-input'),
+            pasteFromClipBtn: document.getElementById('paste-from-clip-btn'),
+            sendTextarea: document.getElementById('send-textarea'),
+            imagePreviewBox: document.getElementById('image-preview-box'),
+            imagePreviewEl: document.getElementById('image-preview-el'),
+            imageSizeLabel: document.getElementById('image-size-label'),
+            clearImageBtn: document.getElementById('clear-image-btn'),
+            filePreviewBox: document.getElementById('file-preview-box'),
+            fileNameLabel: document.getElementById('file-name-label'),
+            fileMetaLabel: document.getElementById('file-meta-label'),
+            clearFileBtn: document.getElementById('clear-file-btn'),
+            ephemeralToggle: document.getElementById('ephemeral-toggle'),
+            transferProgressBox: document.getElementById('transfer-progress-box'),
+            transferProgressLabel: document.getElementById('transfer-progress-label'),
+            transferProgressPercent: document.getElementById('transfer-progress-percent'),
+            transferProgressBar: document.getElementById('transfer-progress-bar'),
+            clearInputBtn: document.getElementById('clear-input-btn'),
+            sendBtn: document.getElementById('send-btn'),
+            pinnedSection: document.getElementById('pinned-section'),
+            pinnedCount: document.getElementById('pinned-count'),
+            pinnedList: document.getElementById('pinned-list'),
+            historySearchInput: document.getElementById('history-search-input'),
+            historyFilterTabs: document.getElementById('history-filter-tabs'),
+            historyList: document.getElementById('history-list'),
+            historyCount: document.getElementById('history-count'),
+            emptyState: document.getElementById('empty-state'),
+            clearHistoryBtn: document.getElementById('clear-history-btn'),
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        // Web Share Target API からの共有データ受け取り
+        function handleSharedTargetParams() {
+            const params = new URLSearchParams(window.location.search);
+            const sharedText = params.get('shared_text') || '';
+            const sharedUrl = params.get('shared_url') || '';
+            const sharedTitle = params.get('shared_title') || '';
+            const combined = [sharedTitle, sharedText, sharedUrl].filter(Boolean).join('\n').trim();
+            if (combined) {
+                els.sendTextarea.value = combined;
+                window.history.replaceState({}, document.title, window.location.pathname);
+                setTimeout(() => {
+                    showToast('他アプリの「共有」からテキストを読み込みました！送信ボタンを押してください', 'success');
+                }, 400);
+            }
+        }
+
+        // PWAインストールプロンプト
+        let deferredInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            els.pwaInstallBtn.classList.remove('hidden');
+            els.pwaInstallBtn.classList.add('flex');
+        });
+        els.pwaInstallBtn.addEventListener('click', async () => {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            const { outcome } = await deferredInstallPrompt.userChoice;
+            if (outcome === 'accepted') {
+                els.pwaInstallBtn.classList.add('hidden');
+                els.pwaInstallBtn.classList.remove('flex');
+            }
+            deferredInstallPrompt = null;
+        });
+
+        // --- 1. OS判定 ---
+        function detectOS() {
+            const ua = window.navigator.userAgent;
+            const platform = window.navigator.platform || '';
+            const maxTouchPoints = window.navigator.maxTouchPoints || 0;
+
+            if (/iPhone|iPod/.test(ua)) {
+                state.os = 'iOS (iPhone)';
+            } else if (/iPad/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) {
+                state.os = 'iPadOS';
+            } else if (/Android/.test(ua)) {
+                state.os = 'Android';
+            } else if (ua.indexOf('Win') !== -1) {
+                state.os = 'Windows';
+            } else if (ua.indexOf('Mac') !== -1) {
+                state.os = 'macOS';
+            } else if (ua.indexOf('Linux') !== -1) {
+                state.os = 'Linux';
+            }
+            els.osName.textContent = state.os;
+        }
+
+        // --- 2. 通知音・バイブレーション＆トースト通知 ---
+        function playFeedback(type = 'receive') {
+            if (!state.soundEnabled) return;
+            if (navigator.vibrate) {
+                navigator.vibrate(type === 'receive' ? [40, 30, 60] : 25);
+            }
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'receive') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+                    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.25);
+                } else {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.12);
+                }
+            } catch (e) {}
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-800 text-white border-slate-700',
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                warning: 'bg-amber-600 text-white border-amber-500',
+                error: 'bg-rose-600 text-white border-rose-500'
+            };
+            const icons = {
+                info: 'info',
+                success: 'check-circle',
+                warning: 'alert-triangle',
+                error: 'x-circle'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type]}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i>
+                <span>${message}</span>
+            `;
+            els.toastContainer.appendChild(toast);
+            lucide.createIcons({ root: toast });
+
+            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // --- 3. Web Crypto API (AES-256-GCM 合言葉暗号化) ---
+        async function deriveAesKey(passphrase, salt) {
+            const enc = new TextEncoder();
+            const keyMaterial = await crypto.subtle.importKey(
+                'raw', enc.encode(passphrase), { name: 'PBKDF2' }, false, ['deriveKey']
+            );
+            return crypto.subtle.deriveKey(
+                { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+                keyMaterial,
+                { name: 'AES-GCM', length: 256 },
+                false,
+                ['encrypt', 'decrypt']
+            );
+        }
+
+        async function encryptPayloadIfNeeded(payloadObj) {
+            const pass = els.encryptionPassphrase.value.trim();
+            if (!pass) return { encrypted: false, data: payloadObj };
+
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const key = await deriveAesKey(pass, salt);
+            const encoded = new TextEncoder().encode(JSON.stringify(payloadObj));
+            const cipherBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+
+            return {
+                encrypted: true,
+                salt: btoa(String.fromCharCode(...salt)),
+                iv: btoa(String.fromCharCode(...iv)),
+                cipher: btoa(String.fromCharCode(...new Uint8Array(cipherBuffer)))
+            };
+        }
+
+        async function decryptPayloadIfNeeded(packet) {
+            if (!packet.encrypted) return packet.data;
+            const pass = els.encryptionPassphrase.value.trim();
+            if (!pass) {
+                throw new Error('合言葉が設定されていないため復号できません');
+            }
+            const salt = Uint8Array.from(atob(packet.salt), c => c.charCodeAt(0));
+            const iv = Uint8Array.from(atob(packet.iv), c => c.charCodeAt(0));
+            const cipher = Uint8Array.from(atob(packet.cipher), c => c.charCodeAt(0));
+            const key = await deriveAesKey(pass, salt);
+            const decryptedBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+            return JSON.parse(new TextDecoder().decode(decryptedBuffer));
+        }
+
+        // --- 4. 複数台同時接続（マルチデバイス WebRTC ピア管理） ---
+        function createPeerEntry() {
+            const config = {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' }
+                ]
+            };
+            const pc = new RTCPeerConnection(config);
+            const peerObj = {
+                id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
+                rtc: pc,
+                dataChannel: null,
+                remoteOS: '接続中デバイス'
+            };
+
+            pc.oniceconnectionstatechange = () => {
+                if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+                    removePeer(peerObj.id);
+                }
+            };
+
+            pc.ondatachannel = (event) => {
+                attachDataChannel(peerObj, event.channel);
+            };
+
+            return peerObj;
+        }
+
+        function attachDataChannel(peerObj, channel) {
+            peerObj.dataChannel = channel;
+
+            channel.onopen = () => {
+                if (!state.peers.find(p => p.id === peerObj.id)) {
+                    state.peers.push(peerObj);
+                }
+                channel.send(JSON.stringify({
+                    type: 'handshake',
+                    os: state.os
+                }));
+                refreshMultiDeviceUI();
+                showToast(`${peerObj.remoteOS} とのP2P接続が確立しました！`, 'success');
+            };
+
+            channel.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.type === 'handshake') {
+                        peerObj.remoteOS = data.os || '別デバイス';
+                        refreshMultiDeviceUI();
+                        return;
+                    }
+                    handleIncomingData(data);
+                } catch (e) {
+                    console.error('Failed to parse incoming message:', e);
+                }
+            };
+
+            channel.onclose = () => {
+                removePeer(peerObj.id);
+            };
+        }
+
+        function removePeer(peerId) {
+            const idx = state.peers.findIndex(p => p.id === peerId);
+            if (idx !== -1) {
+                const removed = state.peers.splice(idx, 1)[0];
+                try { if (removed.rtc) removed.rtc.close(); } catch (e) {}
+                try { if (removed.peerJsConn) removed.peerJsConn.close(); } catch (e) {}
+                refreshMultiDeviceUI();
+                showToast(`${removed.remoteOS} が切断されました`, 'warning');
+            }
+        }
+
+        function generateShortPeerId() {
+            const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+            let id = 'cb-';
+            for (let i = 0; i < 8; i++) {
+                id += chars[Math.floor(Math.random() * chars.length)];
+            }
+            return id;
+        }
+
+        function buildInvitePayload(peerId) {
+            if (window.location.protocol.startsWith('http')) {
+                const url = new URL(window.location.href.split('?')[0]);
+                url.searchParams.set('join', peerId);
+                return url.toString();
+            }
+            return peerId;
+        }
+
+        function extractPeerIdFromInput(rawInput) {
+            const text = rawInput.trim();
+            if (!text) return null;
+            try {
+                if (text.startsWith('http://') || text.startsWith('https://')) {
+                    const u = new URL(text);
+                    const joinId = u.searchParams.get('join');
+                    if (joinId) return joinId.trim();
+                }
+            } catch (e) {}
+            if (/^cb-[a-z0-9]{4,24}$/i.test(text)) {
+                return text;
+            }
+            return null;
+        }
+
+        // --- Googleアカウント自動同期（SHA-256決定論的ルームID ＋ マルチスロットP2Pメッシュ） ---
+        async function computeGoogleRoomHash(email, pin) {
+            const normalized = email.trim().toLowerCase() + '::' + pin.trim();
+            const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
+            const bytes = Array.from(new Uint8Array(digest));
+            return bytes.slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        function registerPeerJsConnection(conn) {
+            const peerObj = {
+                id: conn.peer + '_' + Date.now(),
+                rtc: conn.peerConnection,
+                dataChannel: null,
+                peerJsConn: conn,
+                remoteOS: '同じGoogleアカウント端末'
+            };
+
+            const onOpen = () => {
+                peerObj.dataChannel = {
+                    readyState: 'open',
+                    bufferedAmount: 0,
+                    send: (msg) => conn.send(msg)
+                };
+                if (!state.peers.find(p => p.peerJsConn && p.peerJsConn.peer === conn.peer)) {
+                    state.peers.push(peerObj);
+                }
+                conn.send(JSON.stringify({ type: 'handshake', os: state.os }));
+                refreshMultiDeviceUI();
+                showToast(`${peerObj.remoteOS} と自動リンクしました！`, 'success');
+            };
+
+            if (conn.open) onOpen();
+            else conn.on('open', onOpen);
+
+            conn.on('data', (raw) => {
+                try {
+                    const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                    if (data.type === 'handshake') {
+                        peerObj.remoteOS = data.os || '同じGoogleアカウント端末';
+                        refreshMultiDeviceUI();
+                        return;
+                    }
+                    handleIncomingData(data);
+                } catch (e) {
+                    console.error('PeerJS data parse error:', e);
+                }
+            });
+
+            conn.on('close', () => removePeer(peerObj.id));
+            conn.on('error', () => removePeer(peerObj.id));
+        }
+
+        function connectToPeerById(targetPeerId) {
+            if (!state.myPeer || !targetPeerId || targetPeerId === state.myPeerId) return;
+            if (state.peers.some(p => p.peerJsConn && p.peerJsConn.peer === targetPeerId)) return;
+            try {
+                const conn = state.myPeer.connect(targetPeerId, { reliable: true });
+                registerPeerJsConnection(conn);
+            } catch (e) {
+                console.warn('Direct peer connect failed:', e);
+            }
+        }
+
+        async function startGoogleAccountAutoSync(email, pin) {
+            if (!email || !pin) {
+                showToast('Googleアカウントと同期パスコードを入力してください', 'warning');
+                return;
+            }
+            // パスコードを暗号化合言葉にも自動連動してセキュリティを強化
+            if (!els.encryptionPassphrase.value.trim()) {
+                els.encryptionPassphrase.value = pin;
+                els.encryptionPassphrase.dispatchEvent(new Event('input'));
+            }
+
+            const roomHash = await computeGoogleRoomHash(email, pin);
+            state.googleRoomHash = roomHash;
+            state.googleSlotIndex = 0;
+            updateConnectionUI('connecting', `Googleアカウント (${email}) の端末を検索・自動リンク中...`);
+            claimGoogleAccountSlot(roomHash, 0);
+        }
+
+        function claimGoogleAccountSlot(roomHash, slotIdx) {
+            if (slotIdx > 4) {
+                showToast('同時接続上限（5台）に達しています', 'warning');
+                return;
+            }
+            if (typeof Peer === 'undefined') {
+                showToast('P2Pモジュールの読み込みに失敗しました', 'error');
+                return;
+            }
+            if (state.myPeer) {
+                try { state.myPeer.destroy(); } catch (e) {}
+            }
+
+            const slotPeerId = `cb-ga-${roomHash}-${slotIdx}`;
+            try {
+                const peer = new Peer(slotPeerId, {
+                    debug: 0,
+                    config: {
+                        iceServers: [
+                            { urls: 'stun:stun.l.google.com:19302' },
+                            { urls: 'stun:stun1.l.google.com:19302' }
+                        ]
+                    }
+                });
+                state.myPeer = peer;
+
+                peer.on('open', (id) => {
+                    state.myPeerId = id;
+                    state.googleSlotIndex = slotIdx;
+                    updateConnectionUI('waiting', `Googleアカウント同期待機中 (スロット #${slotIdx + 1}) - 他端末で同じアカウントを入力すると自動接続`);
+                    // すでに待機中の他スロット端末（0 〜 slotIdx-1）へ自動接続
+                    for (let i = 0; i < slotIdx; i++) {
+                        connectToPeerById(`cb-ga-${roomHash}-${i}`);
+                    }
+                });
+
+                peer.on('connection', (conn) => {
+                    registerPeerJsConnection(conn);
+                });
+
+                peer.on('error', (err) => {
+                    if (err.type === 'unavailable-id') {
+                        // すでに他の端末がこのスロットを使っている場合、次のスロットを確保して既存端末へ自動接続
+                        claimGoogleAccountSlot(roomHash, slotIdx + 1);
+                    } else if (err.type !== 'peer-unavailable') {
+                        console.warn('Google sync peer notice:', err.type);
+                    }
+                });
+            } catch (e) {
+                showToast('このプレビュー環境ではWebSocketが制限されています。GitHub Pages公開URLでお試しください', 'warning');
+            }
+        }
+
+        function setupGoogleCloudOAuth() {
+            const cloud = window.__clipBridgeCloud;
+            if (!cloud) return;
+            els.googleOauthBtn.classList.remove('hidden');
+            els.googleOauthBtn.classList.add('flex');
+
+            els.googleOauthBtn.addEventListener('click', async () => {
+                try {
+                    const provider = new cloud.GoogleAuthProvider();
+                    const cred = await cloud.signInWithPopup(cloud.fbAuth, provider);
+                    const user = cred.user;
+                    state.cloudUser = user;
+                    if (user.email) els.googleEmailInput.value = user.email;
+                    updateConnectionUI('connected', `Googleアカウント (${user.email || user.displayName}) でクラウド同期中`);
+                    showToast(`${user.email || 'Googleアカウント'} でログインしました！`, 'success');
+
+                    if (state.cloudUnsubscribe) state.cloudUnsubscribe();
+                    const colRef = cloud.collection(cloud.fbDb, 'artifacts', cloud.appId, 'users', user.uid, 'clips');
+                    state.cloudUnsubscribe = cloud.onSnapshot(colRef, (snap) => {
+                        snap.docChanges().forEach((change) => {
+                            if (change.type === 'added') {
+                                const docData = change.doc.data();
+                                if (!docData || state.seenCloudIds.has(docData.id)) return;
+                                state.seenCloudIds.add(docData.id);
+                                if (docData.senderId !== state.myPeerId) {
+                                    finalizeReceivedClipboard(docData);
+                                }
+                            }
+                        });
+                    }, (err) => console.error('Cloud sync snapshot error:', err));
+                } catch (err) {
+                    console.error('Google sign-in error:', err);
+                    showToast('Googleログインがキャンセルされたか失敗しました', 'warning');
+                }
+            });
+        }
+
+        function initAutoSignalingPeer(autoJoinTargetId = null) {
+            // Canvas等のサンドボックスiFrame環境では外部WebSocketが禁止されているため手動モードへフォールバック
+            const isSandboxedFrame = (() => {
+                try {
+                    return window.self !== window.top || window.location.origin === 'null' || window.location.protocol === 'blob:';
+                } catch (e) {
+                    return true;
+                }
+            })();
+
+            if (typeof Peer === 'undefined' || isSandboxedFrame) {
+                createManualOfferFallback();
+                return;
+            }
+            if (state.myPeer) {
+                try { state.myPeer.destroy(); } catch (e) {}
+            }
+
+            const newId = generateShortPeerId();
+            els.localSdpOutput.value = '';
+            els.localSdpOutput.placeholder = 'ワンステップ接続IDを発行中...';
+
+            try {
+                const peer = new Peer(newId, {
+                    debug: 0,
+                    config: {
+                        iceServers: [
+                            { urls: 'stun:stun.l.google.com:19302' },
+                            { urls: 'stun:stun1.l.google.com:19302' }
+                        ]
+                    }
+                });
+                state.myPeer = peer;
+
+                peer.on('open', (id) => {
+                    state.myPeerId = id;
+                    els.localSdpOutput.value = buildInvitePayload(id);
+                    if (autoJoinTargetId) {
+                        connectToPeerById(autoJoinTargetId);
+                    }
+                });
+
+                // 相手端末が1回スキャンして接続してきた時の自動受け入れ処理（返送QR不要）
+                peer.on('connection', (conn) => {
+                    registerPeerJsConnection(conn);
+                });
+
+                peer.on('error', (err) => {
+                    console.warn('PeerJS signaling notice:', err.type, err);
+                    if (err.type === 'peer-unavailable') {
+                        showToast('指定された接続IDの端末が見つかりません。QRを再表示してお試しください', 'error');
+                    } else if (err.type === 'unavailable-id') {
+                        initAutoSignalingPeer(autoJoinTargetId);
+                    } else {
+                        createManualOfferFallback();
+                    }
+                });
+            } catch (secErr) {
+                console.warn('WebSocket signaling blocked in current environment, falling back to manual SDP:', secErr);
+                createManualOfferFallback();
+            }
+        }
+
+        async function createManualOfferFallback() {
+            try {
+                const peerObj = createPeerEntry();
+                state.pendingOfferPeer = peerObj;
+                const dc = peerObj.rtc.createDataChannel('clipbridge', { ordered: true });
+                attachDataChannel(peerObj, dc);
+
+                const offer = await peerObj.rtc.createOffer();
+                await peerObj.rtc.setLocalDescription(offer);
+                await waitForIceGathering(peerObj.rtc);
+
+                els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
+            } catch (e) {
+                els.localSdpOutput.placeholder = '「ID再発行」を押して接続コードを生成';
+            }
+        }
+
+        function refreshMultiDeviceUI() {
+            const openPeers = state.peers.filter(p => p.dataChannel && p.dataChannel.readyState === 'open');
+            els.connectedDevicesList.innerHTML = '';
+
+            if (openPeers.length === 0) {
+                updateConnectionUI('waiting', 'デバイス接続待機中（接続コードを発行してください）');
+                return;
+            }
+
+            openPeers.forEach(p => {
+                const badge = document.createElement('span');
+                badge.className = 'px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium border border-emerald-500/20 flex items-center gap-1.5';
+                badge.innerHTML = `
+                    <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                    <span>${escapeHtml(p.remoteOS)}</span>
+                `;
+                els.connectedDevicesList.appendChild(badge);
+            });
+            lucide.createIcons({ root: els.connectedDevicesList });
+
+            updateConnectionUI('connected', `${openPeers.length}台のデバイスと同時P2Pリンク中`);
+        }
+
+        function waitForIceGathering(pc) {
+            return new Promise((resolve) => {
+                if (pc.iceGatheringState === 'complete') {
+                    resolve();
+                    return;
+                }
+                const timeout = setTimeout(resolve, 2000);
+                pc.onicegatheringstatechange = () => {
+                    if (pc.iceGatheringState === 'complete') {
+                        clearTimeout(timeout);
+                        resolve();
+                    }
+                };
+            });
+        }
+
+        async function createOfferCode() {
+            initAutoSignalingPeer();
+            showToast('新しいワンステップ接続IDを発行しました！', 'info');
+        }
+
+        function openQrModal() {
+            const code = els.localSdpOutput.value.trim();
+            if (!code) {
+                showToast('接続IDを生成中です。少々お待ちください...', 'warning');
+                return;
+            }
+            els.qrCodeContainer.innerHTML = '';
+            try {
+                if (typeof QRCode !== 'undefined') {
+                    new QRCode(els.qrCodeContainer, {
+                        text: code,
+                        width: 260,
+                        height: 260,
+                        colorDark: '#000000',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                } else {
+                    els.qrCodeContainer.innerHTML = '<p class="text-xs text-rose-500">QRライブラリの読み込みに失敗しました。下のボタンから直接コピーしてください。</p>';
+                }
+            } catch (e) {
+                els.qrCodeContainer.innerHTML = '<p class="text-xs text-amber-600">QR生成に失敗しました。下の「コピー」ボタンから送信してください。</p>';
+            }
+            els.qrModal.classList.remove('hidden');
+        }
+
+        async function startQrScanner() {
+            if (typeof Html5Qrcode === 'undefined') {
+                showToast('QRスキャナーの読み込みに失敗しました', 'error');
+                return;
+            }
+            els.qrScannerModal.classList.remove('hidden');
+            try {
+                state.html5QrCode = new Html5Qrcode('qr-reader-view');
+                await state.html5QrCode.start(
+                    { facingMode: 'environment' },
+                    { fps: 15, qrbox: { width: 240, height: 240 } },
+                    async (decodedText) => {
+                        await stopQrScanner();
+                        els.remoteSdpInput.value = decodedText.trim();
+                        showToast('QRコードを読み取りました！即座に接続します...', 'success');
+                        await acceptRemoteCode();
+                    },
+                    () => {}
+                );
+            } catch (err) {
+                console.error('Camera start failed:', err);
+                els.qrScannerModal.classList.add('hidden');
+                showToast('カメラを起動できませんでした。カメラ権限を許可するか手動で貼り付けてください', 'error');
+            }
+        }
+
+        async function stopQrScanner() {
+            if (state.html5QrCode) {
+                try {
+                    await state.html5QrCode.stop();
+                    state.html5QrCode.clear();
+                } catch (e) {}
+                state.html5QrCode = null;
+            }
+            els.qrScannerModal.classList.add('hidden');
+        }
+
+        async function acceptRemoteCode() {
+            const raw = els.remoteSdpInput.value.trim();
+            if (!raw) {
+                showToast('相手の接続IDまたは招待URLを入力してください', 'warning');
+                return;
+            }
+
+            // 1回スキャン自動接続ID / URL の場合
+            const targetPeerId = extractPeerIdFromInput(raw);
+            if (targetPeerId) {
+                connectToPeerById(targetPeerId);
+                return;
+            }
+
+            // 旧手動SDPコードが貼り付けられた場合のフォールバック互換
+            try {
+                const parsed = await decodeCompactCode(raw);
+                if (!parsed.sdp) throw new Error('Invalid SDP payload');
+
+                if (parsed.sdp.type === 'offer') {
+                    updateConnectionUI('connecting', '手動応答コードを生成中...');
+                    const peerObj = createPeerEntry();
+                    peerObj.remoteOS = parsed.os || '別デバイス';
+                    state.peers.push(peerObj);
+
+                    await peerObj.rtc.setRemoteDescription(new RTCSessionDescription(parsed.sdp));
+                    const answer = await peerObj.rtc.createAnswer();
+                    await peerObj.rtc.setLocalDescription(answer);
+                    await waitForIceGathering(peerObj.rtc);
+
+                    els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
+                    els.remoteSdpInput.value = '';
+                    showToast('手動応答コードを生成しました！1台目の端末へ返してください', 'success');
+                } else if (parsed.sdp.type === 'answer') {
+                    if (!state.pendingOfferPeer) {
+                        showToast('先に接続コードを発行してください', 'warning');
+                        return;
+                    }
+                    state.pendingOfferPeer.remoteOS = parsed.os || '別デバイス';
+                    await state.pendingOfferPeer.rtc.setRemoteDescription(new RTCSessionDescription(parsed.sdp));
+                    state.pendingOfferPeer = null;
+                    els.remoteSdpInput.value = '';
+                    refreshMultiDeviceUI();
+                }
+            } catch (err) {
+                console.error('Failed to process remote code:', err);
+                showToast('接続IDまたは招待URLの形式が正しくありません', 'error');
+            }
+        }
+
+        // --- 5. 同端末タブ間同期モード (BroadcastChannel) ---
+        function initBroadcastChannel() {
+            if (state.bc) state.bc.close();
+            state.bc = new BroadcastChannel('clipbridge-local-sync');
+            state.bc.postMessage({ type: 'handshake', os: state.os });
+
+            state.bc.onmessage = (event) => {
+                const data = event.data;
+                if (!data) return;
+                if (data.type === 'handshake' || data.type === 'handshake-ack') {
+                    const label = data.os + ' (別タブ)';
+                    els.connectedDevicesList.innerHTML = `<span class="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium border border-emerald-500/20 flex items-center gap-1.5"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>${escapeHtml(label)}</span></span>`;
+                    lucide.createIcons({ root: els.connectedDevicesList });
+                    updateConnectionUI('connected', `タブ間リンク接続済み (${state.os} ⇄ ${label})`);
+                    if (data.type === 'handshake') {
+                        state.bc.postMessage({ type: 'handshake-ack', os: state.os });
+                    }
+                } else {
+                    handleIncomingData(data);
+                }
+            };
+        }
+
+        function switchMode(newMode) {
+            state.mode = newMode;
+            const inactiveClass = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-1.5';
+            const activeClass = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow-sm transition-all flex items-center gap-1.5';
+
+            els.modeGoogleBtn.className = newMode === 'google' ? activeClass : inactiveClass;
+            els.modeManualBtn.className = newMode === 'manual' ? activeClass : inactiveClass;
+            els.modeLocalBtn.className = newMode === 'local' ? activeClass : inactiveClass;
+
+            els.googleSyncPanel.classList.toggle('hidden', newMode !== 'google');
+            els.manualP2pPanel.classList.toggle('hidden', newMode !== 'manual');
+            els.localBcPanel.classList.toggle('hidden', newMode !== 'local');
+
+            if (newMode === 'google') {
+                if (state.bc) { state.bc.close(); state.bc = null; }
+                refreshMultiDeviceUI();
+            } else if (newMode === 'manual') {
+                if (state.bc) { state.bc.close(); state.bc = null; }
+                if (!state.myPeerId || state.myPeerId.startsWith('cb-ga-')) {
+                    initAutoSignalingPeer();
+                }
+                refreshMultiDeviceUI();
+            } else {
+                initBroadcastChannel();
+                updateConnectionUI('waiting', '別タブの待機中（新しいタブでこのアプリを開いてください）');
+            }
+        }
+
+        function updateConnectionUI(status, text) {
+            els.statusText.textContent = text;
+            els.statusDot.className = 'w-2.5 h-2.5 rounded-full ';
+            if (status === 'connecting' || status === 'waiting') {
+                els.statusDot.classList.add('bg-amber-500', 'animate-pulse');
+                els.connectedBar.classList.add('hidden');
+            } else if (status === 'connected') {
+                els.statusDot.classList.add('bg-emerald-500');
+                els.connectedBar.classList.remove('hidden');
+            } else {
+                els.statusDot.classList.add('bg-rose-500');
+                els.connectedBar.classList.add('hidden');
+            }
+        }
+
+        // --- 6. データ受信・チャンク再結合・復号・自動消滅・クリップボード処理 ---
+        async function handleIncomingData(rawPacket) {
+            if (!rawPacket) return;
+
+            if (rawPacket.type === 'file-chunk') {
+                const { transferId, index, totalChunks, chunk } = rawPacket;
+                if (!state.incomingChunks[transferId]) {
+                    state.incomingChunks[transferId] = { chunks: new Array(totalChunks), received: 0 };
+                }
+                const entry = state.incomingChunks[transferId];
+                if (!entry.chunks[index]) {
+                    entry.chunks[index] = chunk;
+                    entry.received++;
+                }
+                if (entry.received === totalChunks) {
+                    const fullJson = entry.chunks.join('');
+                    delete state.incomingChunks[transferId];
+                    try {
+                        const reconstructedPacket = JSON.parse(fullJson);
+                        const decryptedPayload = await decryptPayloadIfNeeded(reconstructedPacket);
+                        finalizeReceivedClipboard(decryptedPayload);
+                    } catch (e) {
+                        showToast('受信データの復号に失敗しました（合言葉を確認してください）', 'error');
+                    }
+                }
+                return;
+            }
+
+            if (rawPacket.encrypted !== undefined) {
+                try {
+                    const payload = await decryptPayloadIfNeeded(rawPacket);
+                    if (payload && payload.type === 'clipboard') {
+                        finalizeReceivedClipboard(payload);
+                    }
+                } catch (e) {
+                    showToast('暗号化データの復号に失敗しました（双方の合言葉を一致させてください）', 'error');
+                }
+            }
+        }
+
+        function scheduleEphemeralRemoval(itemId, durationSec = 30) {
+            setTimeout(async () => {
+                const idx = state.history.findIndex(h => h.id === itemId);
+                if (idx !== -1) {
+                    const removed = state.history.splice(idx, 1)[0];
+                    renderHistory();
+                    try {
+                        const currentClip = await navigator.clipboard.readText();
+                        if (currentClip === removed.content) {
+                            await navigator.clipboard.writeText('');
+                        }
+                    } catch (e) {}
+                    showToast('シークレットデータの有効期限（30秒）が切れたため自動消去しました', 'info');
+                }
+            }, durationSec * 1000);
+        }
+
+        function finalizeReceivedClipboard(data) {
+            playFeedback('receive');
+            const itemObj = {
+                id: data.id || Date.now().toString(),
+                contentType: data.contentType,
+                content: data.content,
+                fileName: data.fileName || null,
+                fileSize: data.fileSize || null,
+                fileMime: data.fileMime || null,
+                ephemeral: !!data.ephemeral,
+                expiresAt: data.ephemeral ? Date.now() + 30000 : null,
+                senderOS: data.senderOS || 'Remote',
+                timestamp: new Date(),
+                direction: 'received'
+            };
+
+            if (data.contentType === 'text') {
+                state.lastKnownClipboardText = data.content;
+            }
+
+            addHistoryItem(itemObj);
+
+            if (itemObj.ephemeral) {
+                scheduleEphemeralRemoval(itemObj.id, 30);
+            }
+
+            if (data.contentType === 'file') {
+                showToast(`${data.senderOS} からファイル「${data.fileName}」を受信しました！`, 'success');
+            } else if (els.autoCopyToggle.checked) {
+                copyToSystemClipboard(data.contentType, data.content, true);
+            } else {
+                showToast(`${data.senderOS} から新しいデータを受信しました`, 'info');
+            }
+        }
+
+        function fallbackCopyText(text) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            let successful = false;
+            try { successful = document.execCommand('copy'); } catch (err) { successful = false; }
+            document.body.removeChild(textArea);
+            return successful;
+        }
+
+        async function copyToSystemClipboard(contentType, content, isAuto = false) {
+            try {
+                if (contentType === 'text') {
+                    try {
+                        await navigator.clipboard.writeText(content);
+                    } catch (clipErr) {
+                        if (!fallbackCopyText(content)) throw clipErr;
+                    }
+                    showToast(isAuto ? '受信したテキストを自動コピーしました！' : 'クリップボードにコピーしました！', 'success');
+                } else if (contentType === 'image') {
+                    const res = await fetch(content);
+                    const blob = await res.blob();
+                    await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+                    showToast(isAuto ? '受信した画像を自動コピーしました！' : '画像をクリップボードにコピーしました！', 'success');
+                }
+            } catch (err) {
+                if (isAuto) {
+                    showToast('受信しました！履歴の「コピー」ボタンを押して貼り付けてください', 'warning');
+                } else {
+                    showToast('クリップボードへのコピーに失敗しました', 'error');
+                }
+            }
+        }
+
+        // --- 7. クリップボード自動監視（Auto-Push）＆ 一斉ブロードキャスト送信 ---
+        async function checkClipboardAndAutoPush() {
+            if (!els.autoPushToggle.checked) return;
+            try {
+                const text = await navigator.clipboard.readText();
+                if (text && text.trim() && text !== state.lastKnownClipboardText) {
+                    state.lastKnownClipboardText = text;
+                    els.sendTextarea.value = text;
+                    await sendClipboardData(true);
+                }
+            } catch (e) {}
+        }
+
+        function toggleAutoPush(enabled) {
+            if (state.autoPushTimer) {
+                clearInterval(state.autoPushTimer);
+                state.autoPushTimer = null;
+            }
+            if (enabled) {
+                navigator.clipboard.readText().then(t => { state.lastKnownClipboardText = t || ''; }).catch(() => {});
+                state.autoPushTimer = setInterval(checkClipboardAndAutoPush, 1200);
+                showToast('コピー検知で自動送信モードをONにしました（コピーすると即座に全端末へ送信されます）', 'info');
+            } else {
+                showToast('自動送信モードをOFFにしました', 'info');
+            }
+        }
+
+        async function sendClipboardData(isAutoPush = false) {
+            const hasImage = !!state.pendingImageBase64;
+            const hasFile = !!state.pendingFile;
+            const text = els.sendTextarea.value;
+            const isEphemeral = els.ephemeralToggle.checked;
+
+            if (!hasImage && !hasFile && !text.trim()) {
+                if (!isAutoPush) showToast('送信するテキスト・画像・ファイルがありません', 'warning');
+                return;
+            }
+
+            if (!hasImage && !hasFile) {
+                state.lastKnownClipboardText = text;
+            }
+
+            let payload = {
+                type: 'clipboard',
+                id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
+                contentType: hasFile ? 'file' : (hasImage ? 'image' : 'text'),
+                content: hasFile ? state.pendingFile.dataUrl : (hasImage ? state.pendingImageBase64 : text),
+                fileName: hasFile ? state.pendingFile.name : null,
+                fileSize: hasFile ? state.pendingFile.size : null,
+                fileMime: hasFile ? state.pendingFile.type : null,
+                ephemeral: isEphemeral,
+                senderOS: state.os
+            };
+
+            let sentCount = 0;
+            try {
+                const packet = await encryptPayloadIfNeeded(payload);
+                const serialized = JSON.stringify(packet);
+
+                if (state.mode === 'manual' || state.mode === 'google') {
+                    const openPeers = state.peers.filter(p => p.dataChannel && p.dataChannel.readyState === 'open');
+                    for (const peer of openPeers) {
+                        if (serialized.length > CHUNK_SIZE) {
+                            await sendInChunksToChannel(peer.dataChannel, serialized, payload);
+                        } else {
+                            peer.dataChannel.send(serialized);
+                        }
+                        sentCount++;
+                    }
+                    // Googleクラウドログイン中であればFirestoreへも同期送信
+                    if (state.mode === 'google' && state.cloudUser && window.__clipBridgeCloud) {
+                        const cloud = window.__clipBridgeCloud;
+                        state.seenCloudIds.add(payload.id);
+                        const colRef = cloud.collection(cloud.fbDb, 'artifacts', cloud.appId, 'users', state.cloudUser.uid, 'clips');
+                        await cloud.addDoc(colRef, { ...payload, senderId: state.myPeerId, createdAt: Date.now() });
+                        sentCount = Math.max(sentCount, 1);
+                    }
+                } else if (state.mode === 'local' && state.bc) {
+                    state.bc.postMessage(packet);
+                    sentCount = 1;
+                }
+            } catch (err) {
+                console.error('Send error:', err);
+                showToast('送信中にエラーが発生しました', 'error');
+                return;
+            }
+
+            playFeedback('send');
+            const historyEntry = {
+                ...payload,
+                expiresAt: isEphemeral ? Date.now() + 30000 : null,
+                timestamp: new Date(),
+                direction: 'sent'
+            };
+            addHistoryItem(historyEntry);
+
+            if (isEphemeral) {
+                scheduleEphemeralRemoval(historyEntry.id, 30);
+            }
+
+            clearInputArea();
+
+            if (sentCount > 0) {
+                showToast(isAutoPush ? `コピーを検知し ${sentCount}台の端末へ自動送信しました！` : `${sentCount}台の端末へ送信しました！`, 'success');
+            } else if (!isAutoPush) {
+                showToast('履歴に保存しました（現在未接続のためローカル保存のみ）', 'info');
+            }
+        }
+
+        async function sendInChunksToChannel(channel, serializedData, metaPayload) {
+            const transferId = metaPayload.id;
+            const totalChunks = Math.ceil(serializedData.length / CHUNK_SIZE);
+            els.transferProgressBox.classList.remove('hidden');
+
+            for (let i = 0; i < totalChunks; i++) {
+                const chunk = serializedData.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+                const chunkPacket = JSON.stringify({
+                    type: 'file-chunk',
+                    transferId,
+                    index: i,
+                    totalChunks,
+                    chunk,
+                    meta: {
+                        contentType: metaPayload.contentType,
+                        fileName: metaPayload.fileName,
+                        fileSize: metaPayload.fileSize,
+                        fileMime: metaPayload.fileMime,
+                        ephemeral: metaPayload.ephemeral,
+                        senderOS: metaPayload.senderOS
+                    }
+                });
+
+                while (channel.bufferedAmount > 65536) {
+                    await new Promise(r => setTimeout(r, 15));
+                }
+                channel.send(chunkPacket);
+
+                const pct = Math.round(((i + 1) / totalChunks) * 100);
+                els.transferProgressPercent.textContent = `${pct}%`;
+                els.transferProgressBar.style.width = `${pct}%`;
+            }
+
+            setTimeout(() => {
+                els.transferProgressBox.classList.add('hidden');
+                els.transferProgressBar.style.width = '0%';
+            }, 600);
+        }
+
+        // --- 8. ペースト検知・ファイル選択・ドラッグ＆ドロップ ---
+        els.anyFileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (file) handleSelectedFile(file);
+            e.target.value = '';
+        });
+
+        ['dragenter', 'dragover'].forEach(evtName => {
+            els.dropZonePanel.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                els.dropZonePanel.classList.add('border-indigo-500', 'bg-indigo-500/5');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(evtName => {
+            els.dropZonePanel.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                els.dropZonePanel.classList.remove('border-indigo-500', 'bg-indigo-500/5');
+            });
+        });
+
+        els.dropZonePanel.addEventListener('drop', (e) => {
+            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file) handleSelectedFile(file);
+        });
+
+        function handleSelectedFile(file) {
+            if (file.type.startsWith('image/')) {
+                processImageBlob(file);
+                return;
+            }
+            if (file.size > 25 * 1024 * 1024) {
+                showToast('ファイルサイズは25MB以下にしてください', 'warning');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                state.pendingImageBase64 = null;
+                els.imagePreviewBox.classList.add('hidden');
+
+                state.pendingFile = {
+                    name: file.name,
+                    type: file.type || 'application/octet-stream',
+                    size: file.size,
+                    dataUrl: ev.target.result
+                };
+                els.fileNameLabel.textContent = file.name;
+                els.fileMetaLabel.textContent = `${formatBytes(file.size)} • ${state.pendingFile.type}`;
+                els.filePreviewBox.classList.remove('hidden');
+                showToast(`ファイル「${file.name}」をセットしました`, 'info');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function formatBytes(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        }
+
+        els.sendTextarea.addEventListener('paste', (e) => {
+            const items = (e.clipboardData || window.clipboardData).items;
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].type.indexOf('image') !== -1) {
+                    e.preventDefault();
+                    const blob = items[i].getAsFile();
+                    processImageBlob(blob);
+                    return;
+                }
+            }
+        });
+
+        els.pasteFromClipBtn.addEventListener('click', async () => {
+            try {
+                const clipboardItems = await navigator.clipboard.read();
+                for (const item of clipboardItems) {
+                    const imageType = item.types.find(t => t.startsWith('image/'));
+                    if (imageType) {
+                        const blob = await item.getType(imageType);
+                        processImageBlob(blob);
+                        return;
+                    }
+                    if (item.types.includes('text/plain')) {
+                        const blob = await item.getType('text/plain');
+                        const text = await blob.text();
+                        els.sendTextarea.value = text;
+                        showToast('クリップボードからテキストを読み込みました', 'info');
+                        return;
+                    }
+                }
+            } catch (err) {
+                try {
+                    const text = await navigator.clipboard.readText();
+                    els.sendTextarea.value = text;
+                    showToast('クリップボードからテキストを読み込みました', 'info');
+                } catch (e) {
+                    showToast('ブラウザの権限により読み取れません。枠内で直接 Ctrl+V / ⌘+V を押してください', 'warning');
+                }
+            }
+        });
+
+        function processImageBlob(blob) {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const MAX_WIDTH = 1600;
+                    const MAX_HEIGHT = 1600;
+                    let width = img.width;
+                    let height = img.height;
+
+                    if (width > height && width > MAX_WIDTH) {
+                        height *= MAX_WIDTH / width;
+                        width = MAX_WIDTH;
+                    } else if (height > MAX_HEIGHT) {
+                        width *= MAX_HEIGHT / height;
+                        height = MAX_HEIGHT;
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    const dataUrl = canvas.toDataURL('image/png');
+                    state.pendingFile = null;
+                    els.filePreviewBox.classList.add('hidden');
+                    state.pendingImageBase64 = dataUrl;
+                    
+                    els.imagePreviewEl.src = dataUrl;
+                    const kb = Math.round((dataUrl.length * 3) / 4 / 1024);
+                    els.imageSizeLabel.textContent = `${width}×${height}px (${kb} KB)`;
+                    els.imagePreviewBox.classList.remove('hidden');
+                    showToast('画像をセットしました。「接続中の全端末へ送信」を押してください', 'info');
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(blob);
+        }
+
+        function clearInputArea() {
+            els.sendTextarea.value = '';
+            state.pendingImageBase64 = null;
+            state.pendingFile = null;
+            els.imagePreviewBox.classList.add('hidden');
+            els.imagePreviewEl.src = '';
+            els.filePreviewBox.classList.add('hidden');
+        }
+
+        // --- 9. テキスト整形・ピン留め定型文・履歴検索レンダリング ---
+        function formatTextAction(actionType, text) {
+            if (actionType === 'join-lines') {
+                return text.replace(/\r?\n+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+            }
+            if (actionType === 'to-halfwidth') {
+                return text
+                    .replace(/[！-～]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+                    .replace(/　/g, ' ');
+            }
+            return text;
+        }
+
+        function showTextQrModal(text) {
+            els.qrCodeContainer.innerHTML = '';
+            try {
+                new QRCode(els.qrCodeContainer, {
+                    text: text,
+                    width: 260,
+                    height: 260,
+                    colorDark: '#000000',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+                els.qrModal.classList.remove('hidden');
+            } catch (e) {
+                showToast('テキストが長すぎるためQRコード化できませんでした', 'warning');
+            }
+        }
+
+        function loadPinnedItems() {
+            try {
+                const raw = localStorage.getItem(PINNED_STORAGE_KEY);
+                if (raw) state.pinnedItems = JSON.parse(raw);
+            } catch (e) {
+                state.pinnedItems = [];
+            }
+            renderPinnedItems();
+        }
+
+        function savePinnedItems() {
+            try {
+                localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(state.pinnedItems));
+            } catch (e) {
+                showToast('容量上限のためピン留めの保存に失敗しました', 'warning');
+            }
+            renderPinnedItems();
+        }
+
+        function togglePinItem(item) {
+            const idx = state.pinnedItems.findIndex(p => p.content === item.content && p.contentType === item.contentType);
+            if (idx !== -1) {
+                state.pinnedItems.splice(idx, 1);
+                showToast('ピン留めを解除しました', 'info');
+            } else {
+                if (item.contentType !== 'text') {
+                    showToast('テキスト・URLのみピン留め保存できます', 'warning');
+                    return;
+                }
+                state.pinnedItems.unshift({
+                    id: Date.now().toString(),
+                    contentType: 'text',
+                    content: item.content
+                });
+                showToast('定型文としてピン留めしました！', 'success');
+            }
+            savePinnedItems();
+            renderHistory();
+        }
+
+        function renderPinnedItems() {
+            els.pinnedCount.textContent = state.pinnedItems.length;
+            if (state.pinnedItems.length === 0) {
+                els.pinnedSection.classList.add('hidden');
+                return;
+            }
+            els.pinnedSection.classList.remove('hidden');
+            els.pinnedList.innerHTML = '';
+
+            state.pinnedItems.forEach((pin) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between gap-2 p-2 rounded-xl bg-amber-500/5 border border-amber-500/20 text-xs';
+                const isUrl = /^https?:\/\/[^\s]+$/i.test(pin.content.trim());
+
+                row.innerHTML = `
+                    <span class="truncate flex-1 font-medium text-slate-700 dark:text-slate-200" title="${escapeHtml(pin.content)}">${escapeHtml(pin.content)}</span>
+                    <div class="flex items-center gap-1 shrink-0">
+                        ${isUrl ? `<a href="${escapeHtml(pin.content.trim())}" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20" title="URLを開く"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>` : ''}
+                        <button class="pin-send-btn px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium" title="そのまま送信">送信</button>
+                        <button class="pin-copy-btn px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 font-medium">コピー</button>
+                        <button class="pin-del-btn p-1 text-slate-400 hover:text-rose-500" title="ピン解除"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                `;
+
+                row.querySelector('.pin-copy-btn').addEventListener('click', () => copyToSystemClipboard('text', pin.content, false));
+                row.querySelector('.pin-send-btn').addEventListener('click', () => {
+                    els.sendTextarea.value = pin.content;
+                    sendClipboardData();
+                });
+                row.querySelector('.pin-del-btn').addEventListener('click', () => togglePinItem(pin));
+                els.pinnedList.appendChild(row);
+            });
+            lucide.createIcons({ root: els.pinnedList });
+        }
+
+        function addHistoryItem(item) {
+            state.history.unshift(item);
+            if (state.history.length > 50) state.history.pop();
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const query = state.searchQuery.toLowerCase().trim();
+            const filtered = state.history.filter(item => {
+                const trimmed = item.contentType === 'text' ? item.content.trim() : '';
+                const isUrl = /^https?:\/\/[^\s]+$/i.test(trimmed);
+
+                if (state.filterType === 'url' && !isUrl) return false;
+                if (state.filterType === 'text' && (item.contentType !== 'text' || isUrl)) return false;
+                if (state.filterType === 'image' && item.contentType !== 'image') return false;
+                if (state.filterType === 'file' && item.contentType !== 'file') return false;
+
+                if (query) {
+                    const targetText = item.contentType === 'text'
+                        ? item.content.toLowerCase()
+                        : (item.fileName || '').toLowerCase();
+                    if (!targetText.includes(query)) return false;
+                }
+                return true;
+            });
+
+            els.historyCount.textContent = `${filtered.length}${filtered.length !== state.history.length ? '/' + state.history.length : ''}`;
+            
+            if (filtered.length === 0) {
+                els.emptyState.classList.remove('hidden');
+                Array.from(els.historyList.children).forEach(child => {
+                    if (child.id !== 'empty-state') child.remove();
+                });
+                return;
+            }
+
+            els.emptyState.classList.add('hidden');
+            Array.from(els.historyList.children).forEach(child => {
+                if (child.id !== 'empty-state') child.remove();
+            });
+
+            filtered.forEach((item) => {
+                const card = document.createElement('div');
+                const isSent = item.direction === 'sent';
+                const timeStr = item.timestamp.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                const isPinned = item.contentType === 'text' && state.pinnedItems.some(p => p.content === item.content);
+                const trimmedText = item.contentType === 'text' ? item.content.trim() : '';
+                const isUrl = /^https?:\/\/[^\s]+$/i.test(trimmedText);
+
+                card.className = `p-3.5 rounded-xl border transition-all ${
+                    item.ephemeral
+                    ? 'bg-rose-500/5 border-rose-500/40'
+                    : isSent 
+                        ? 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200/70 dark:border-indigo-800/40' 
+                        : 'bg-white dark:bg-slate-900/90 border-slate-200 dark:border-slate-800'
+                }`;
+
+                let actionButtonsHtml = '';
+                if (item.contentType === 'text') {
+                    actionButtonsHtml = `
+                        <div class="flex flex-wrap items-center gap-1">
+                            ${isUrl ? `
+                                <a href="${escapeHtml(trimmedText)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/20 text-[11px] font-medium transition-colors flex items-center gap-1">
+                                    <i data-lucide="external-link" class="w-3 h-3"></i>
+                                    <span>開く</span>
+                                </a>
+                            ` : ''}
+                            <button class="fmt-join-btn px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-medium transition-colors" title="改行を削除して1行に整形">改行削除</button>
+                            <button class="fmt-half-btn px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-medium transition-colors" title="全角英数字を半角に変換">半角化</button>
+                            <button class="fmt-qr-btn p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors" title="このテキストをQRコード表示してスマホへ渡す">
+                                <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button class="pin-item-btn p-1.5 rounded-lg ${isPinned ? 'bg-amber-500/20 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-amber-500'} transition-colors" title="定型文としてピン留め">
+                                <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button class="copy-item-btn px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-600 text-slate-700 hover:text-white dark:bg-slate-800 dark:hover:bg-indigo-600 dark:text-slate-200 text-xs font-medium transition-colors flex items-center gap-1">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                <span>コピー</span>
+                            </button>
+                        </div>
+                    `;
+                } else if (item.contentType === 'image') {
+                    actionButtonsHtml = `
+                        <button class="copy-item-btn px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-600 text-slate-700 hover:text-white dark:bg-slate-800 dark:hover:bg-indigo-600 dark:text-slate-200 text-xs font-medium transition-colors flex items-center gap-1.5">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>コピー</span>
+                        </button>
+                    `;
+                } else if (item.contentType === 'file') {
+                    actionButtonsHtml = `
+                        <a href="${item.content}" download="${escapeHtml(item.fileName || 'download')}" class="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>保存</span>
+                        </a>
+                    `;
+                }
+
+                const ephemeralBadge = item.ephemeral
+                    ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 font-medium flex items-center gap-1 text-[10px]"><i data-lucide="flame" class="w-3 h-3"></i>30秒消滅</span>`
+                    : '';
+
+                const headerHtml = `
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div class="flex items-center gap-2 text-xs">
+                            <span class="px-2 py-0.5 rounded font-medium ${
+                                isSent 
+                                ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' 
+                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                            }">
+                                ${isSent ? `送信 (${item.senderOS})` : `受信 (${item.senderOS})`}
+                            </span>
+                            ${ephemeralBadge}
+                            <span class="text-slate-400">${timeStr}</span>
+                        </div>
+                        ${actionButtonsHtml}
+                    </div>
+                `;
+
+                let bodyHtml = '';
+                if (item.contentType === 'text') {
+                    const escaped = escapeHtml(item.content);
+                    bodyHtml = `<pre class="text-xs sm:text-sm font-sans whitespace-pre-wrap break-all text-slate-800 dark:text-slate-200 bg-slate-100/60 dark:bg-slate-950/50 p-2.5 rounded-lg max-h-36 overflow-y-auto">${escaped}</pre>`;
+                } else if (item.contentType === 'image') {
+                    bodyHtml = `
+                        <div class="bg-slate-100/60 dark:bg-slate-950/50 p-2 rounded-lg flex justify-center">
+                            <img src="${item.content}" alt="Shared Image" class="max-h-44 rounded object-contain">
+                        </div>
+                    `;
+                } else if (item.contentType === 'file') {
+                    bodyHtml = `
+                        <div class="flex items-center gap-3 bg-slate-100/80 dark:bg-slate-950/60 p-3 rounded-lg border border-slate-200/70 dark:border-slate-800">
+                            <div class="w-9 h-9 rounded-lg bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
+                                <i data-lucide="file-text" class="w-5 h-5"></i>
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <p class="text-xs sm:text-sm font-medium truncate text-slate-800 dark:text-slate-200">${escapeHtml(item.fileName || '添付ファイル')}</p>
+                                <p class="text-[11px] text-slate-400">${item.fileSize ? formatBytes(item.fileSize) : ''}</p>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                card.innerHTML = headerHtml + bodyHtml;
+
+                const copyBtn = card.querySelector('.copy-item-btn');
+                if (copyBtn) {
+                    copyBtn.addEventListener('click', () => copyToSystemClipboard(item.contentType, item.content, false));
+                }
+
+                const pinBtn = card.querySelector('.pin-item-btn');
+                if (pinBtn) {
+                    pinBtn.addEventListener('click', () => togglePinItem(item));
+                }
+
+                const joinBtn = card.querySelector('.fmt-join-btn');
+                if (joinBtn) {
+                    joinBtn.addEventListener('click', () => {
+                        item.content = formatTextAction('join-lines', item.content);
+                        renderHistory();
+                        copyToSystemClipboard('text', item.content, false);
+                    });
+                }
+
+                const halfBtn = card.querySelector('.fmt-half-btn');
+                if (halfBtn) {
+                    halfBtn.addEventListener('click', () => {
+                        item.content = formatTextAction('to-halfwidth', item.content);
+                        renderHistory();
+                        copyToSystemClipboard('text', item.content, false);
+                    });
+                }
+
+                const qrBtn = card.querySelector('.fmt-qr-btn');
+                if (qrBtn) {
+                    qrBtn.addEventListener('click', () => showTextQrModal(item.content));
+                }
+
+                els.historyList.appendChild(card);
+            });
+
+            lucide.createIcons({ root: els.historyList });
+        }
+
+        function escapeHtml(str) {
+            return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // --- 10. イベントリスナー登録 ---
+        els.soundToggleBtn.addEventListener('click', () => {
+            state.soundEnabled = !state.soundEnabled;
+            els.soundToggleBtn.innerHTML = state.soundEnabled
+                ? '<i data-lucide="volume-2" class="w-4 h-4"></i>'
+                : '<i data-lucide="volume-x" class="w-4 h-4"></i>';
+            els.soundToggleBtn.className = state.soundEnabled
+                ? 'p-2 rounded-lg text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors'
+                : 'p-2 rounded-lg text-slate-400 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors';
+            lucide.createIcons({ root: els.soundToggleBtn });
+            showToast(`通知音・バイブレーションを ${state.soundEnabled ? 'ON' : 'OFF'} にしました`, 'info');
+        });
+
+        els.encryptionPassphrase.addEventListener('input', () => {
+            const hasPass = els.encryptionPassphrase.value.trim().length > 0;
+            els.encryptionStatusBadge.textContent = hasPass ? 'AES-256保護中' : '標準暗号化';
+            els.encryptionStatusBadge.className = hasPass
+                ? 'text-[11px] px-2 py-1 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium shrink-0'
+                : 'text-[11px] px-2 py-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-500 shrink-0';
+        });
+
+        els.autoPushToggle.addEventListener('change', (e) => toggleAutoPush(e.target.checked));
+        window.addEventListener('focus', () => {
+            if (els.autoPushToggle.checked) checkClipboardAndAutoPush();
+        });
+
+        els.historySearchInput.addEventListener('input', (e) => {
+            state.searchQuery = e.target.value;
+            renderHistory();
+        });
+
+        els.historyFilterTabs.querySelectorAll('.filter-tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                els.historyFilterTabs.querySelectorAll('.filter-tab-btn').forEach(b => {
+                    b.className = 'filter-tab-btn px-2 py-1 rounded text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white shrink-0';
+                });
+                btn.className = 'filter-tab-btn px-2 py-1 rounded text-[11px] font-medium bg-indigo-600 text-white shrink-0';
+                state.filterType = btn.dataset.filter;
+                renderHistory();
+            });
+        });
+
+        els.scanQrBtn.addEventListener('click', startQrScanner);
+        els.closeScannerModal.addEventListener('click', stopQrScanner);
+        els.cancelScannerBtn.addEventListener('click', stopQrScanner);
+
+        els.shareSdpBtn.addEventListener('click', async () => {
+            const code = els.localSdpOutput.value.trim();
+            if (!code) {
+                showToast('先に「接続コードを発行」を押してください', 'warning');
+                return;
+            }
+            if (navigator.share) {
+                try {
+                    await navigator.share({ title: 'ClipBridge 接続コード', text: code });
+                } catch (e) {
+                    if (e.name !== 'AbortError') copyToSystemClipboard('text', code, false);
+                }
+            } else {
+                copyToSystemClipboard('text', code, false);
+                showToast('このブラウザは共有シート非対応のため、コードをクリップボードへコピーしました', 'info');
+            }
+        });
+
+        els.themeToggle.addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+            document.documentElement.classList.toggle('light');
+        });
+
+        els.modeGoogleBtn.addEventListener('click', () => switchMode('google'));
+        els.modeManualBtn.addEventListener('click', () => switchMode('manual'));
+        els.modeLocalBtn.addEventListener('click', () => switchMode('local'));
+
+        els.googleAccountSyncForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            startGoogleAccountAutoSync(els.googleEmailInput.value, els.googlePinInput.value);
+        });
+
+        els.createOfferBtn.addEventListener('click', createOfferCode);
+        els.acceptSdpBtn.addEventListener('click', () => acceptRemoteCode());
+        els.showQrBtn.addEventListener('click', () => openQrModal());
+        els.closeQrModal.addEventListener('click', () => els.qrModal.classList.add('hidden'));
+        els.qrModal.addEventListener('click', (e) => {
+            if (e.target === els.qrModal) els.qrModal.classList.add('hidden');
+        });
+        els.qrCopyFallbackBtn.addEventListener('click', () => {
+            const val = els.localSdpOutput.value;
+            if (val) copyToSystemClipboard('text', val, false);
+        });
+
+        els.copySdpBtn.addEventListener('click', () => {
+            const val = els.localSdpOutput.value;
+            if (!val) {
+                showToast('先に「接続コードを発行」を押してください', 'warning');
+                return;
+            }
+            copyToSystemClipboard('text', val, false);
+        });
+
+        els.clearFileBtn.addEventListener('click', clearInputArea);
+        els.clearImageBtn.addEventListener('click', clearInputArea);
+        els.clearInputBtn.addEventListener('click', clearInputArea);
+        els.sendBtn.addEventListener('click', () => sendClipboardData(false));
+
+        els.sendTextarea.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                sendClipboardData(false);
+            }
+        });
+
+        els.clearHistoryBtn.addEventListener('click', () => {
+            state.history = [];
+            renderHistory();
+            showToast('履歴をクリアしました', 'info');
+        });
+
+        // --- 初期化実行 ---
+        setupPwaManifest();
+        detectOS();
+        loadPinnedItems();
+        handleSharedTargetParams();
+        setupGoogleCloudOAuth();
+
+        // URLに ?join=cb-xxxx が含まれている場合はQR/直接P2Pモードで自動接続
+        const initialParams = new URLSearchParams(window.location.search);
+        const autoJoinId = initialParams.get('join');
+        if (autoJoinId) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+            switchMode('manual');
+            initAutoSignalingPeer(autoJoinId);
+        } else {
+            switchMode('google');
+            // ブラウザのGoogleパスワードマネージャーが自動入力済みの場合は0.6秒後に自動リンク開始
+            setTimeout(() => {
+                if (els.googleEmailInput.value && els.googlePinInput.value) {
+                    startGoogleAccountAutoSync(els.googleEmailInput.value, els.googlePinInput.value);
+                }
+            }, 600);
+        }
+    </script>
+</body>
+</html>
