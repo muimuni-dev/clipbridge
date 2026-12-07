@@ -62,21 +62,24 @@
     <!-- QRコード表示モーダル（軽量・高精細拡大版） -->
     <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl flex flex-col items-center text-center space-y-4">
-            <div class="w-full flex items-center justify-between">
-                <h3 class="font-bold text-base flex items-center gap-2">
-                    <i data-lucide="qr-code" class="w-4 h-4 text-indigo-500"></i>
-                    <span>QRコードを表示中（軽量圧縮モード）</span>
+            <div class="w-full flex items-center justify-between gap-2">
+                <h3 id="qr-modal-title" class="font-bold text-base flex items-center gap-2 text-left">
+                    <i data-lucide="qr-code" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+                    <span>① 接続用QRコードを表示中</span>
                 </h3>
-                <button id="close-qr-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800">
+                <button id="close-qr-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
-            <p class="text-xs text-slate-500 dark:text-slate-400">
-                相手端末の「カメラ読取」ボタン、またはスマホの標準カメラでスキャンしてください。
+            <div id="qr-modal-step-badge" class="hidden w-full py-2 px-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
+                ✅ 相手のQRを読み取りました！あと1ステップで接続完了です
+            </div>
+            <p id="qr-modal-desc" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                相手端末の「カメラ読取」ボタンでスキャンしてください。
             </p>
             <div id="qr-code-container" class="p-5 bg-white rounded-2xl shadow-inner border border-slate-200 flex items-center justify-center min-h-[300px] min-w-[300px]"></div>
             <button id="qr-copy-fallback-btn" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">
-                コードを直接コピー
+                カメラがない場合はコードをコピーして相手へ送信
             </button>
         </div>
     </div>
@@ -114,7 +117,7 @@
                     <h1 class="font-bold text-base sm:text-lg tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
                         ClipBridge
                         <span class="text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Win ⇄ Mac ⇄ iOS ⇄ Android</span>
-                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R9</span>
+                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R10</span>
                     </h1>
                     <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">QR超圧縮・複数台同時リンク・自動送信・30秒消滅・テキスト整形搭載</p>
                 </div>
@@ -434,15 +437,15 @@
     <!-- フッター -->
     <footer class="py-4 px-4 text-center text-xs text-slate-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
         <span>Windows・Mac・iOS・Android対応 / QR超圧縮・複数台同時リンク・自動送信・30秒消滅・検索搭載</span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R9</span>
+        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R10</span>
     </footer>
 
     <script>
         /**
          * ClipBridge - Multi-Device Automated Cross-OS Clipboard & File Sync Application
-         * Version: Ver.20261207-R9 (Lossless SDP Deflate Compression - Fixes Invalid SDP Line)
+         * Version: Ver.20261207-R10 (Clear Offer/Answer QR Modal Guidance)
          */
-        const APP_VERSION = 'Ver.20261207-R9';
+        const APP_VERSION = 'Ver.20261207-R10';
         const PINNED_STORAGE_KEY = 'clipbridge_pinned_items_v1';
         const CHUNK_SIZE = 16384;
 
@@ -591,6 +594,9 @@
             shareSdpBtn: document.getElementById('share-sdp-btn'),
             copySdpBtn: document.getElementById('copy-sdp-btn'),
             qrModal: document.getElementById('qr-modal'),
+            qrModalTitle: document.getElementById('qr-modal-title'),
+            qrModalStepBadge: document.getElementById('qr-modal-step-badge'),
+            qrModalDesc: document.getElementById('qr-modal-desc'),
             closeQrModal: document.getElementById('close-qr-modal'),
             qrCodeContainer: document.getElementById('qr-code-container'),
             qrCopyFallbackBtn: document.getElementById('qr-copy-fallback-btn'),
@@ -846,6 +852,8 @@
                     type: 'handshake',
                     os: state.os
                 }));
+                // 接続が確立したら表示中のQRモーダルを自動的に閉じる
+                els.qrModal.classList.add('hidden');
                 refreshMultiDeviceUI();
                 showToast(`${peerObj.remoteOS} とのP2P接続が確立しました！`, 'success');
             };
@@ -930,22 +938,23 @@
                 const offer = await peerObj.rtc.createOffer();
                 await peerObj.rtc.setLocalDescription(offer);
                 await waitForIceGathering(peerObj.rtc);
-
-                els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
-                refreshMultiDeviceUI();
-                showToast('軽量接続コードを発行しました！「QR」または「カメラ読取」で読み込めます', 'info');
-            } catch (err) {
-                console.error('Failed to create offer:', err);
-                showToast('接続コードの生成に失敗しました', 'error');
-            }
-        }
-
-        function openQrModal() {
+        function openQrModal(modalMode = 'offer') {
             const code = els.localSdpOutput.value.trim();
             if (!code) {
                 showToast('先に「接続コードを発行」を押してください', 'warning');
                 return;
             }
+            if (modalMode === 'answer') {
+                els.qrModalTitle.innerHTML = '<i data-lucide="qr-code" class="w-4 h-4 text-emerald-500 shrink-0"></i><span>② 応答用QRコード（1台目へ返送）</span>';
+                els.qrModalStepBadge.classList.remove('hidden');
+                els.qrModalDesc.innerHTML = '今度は<strong>1台目の端末（PC等）の「カメラ読取」</strong>でこのQRをスキャンしてください。（PCにカメラがない場合は下のボタンでコピーしてPCの②欄へ貼り付けてください）';
+            } else {
+                els.qrModalTitle.innerHTML = '<i data-lucide="qr-code" class="w-4 h-4 text-indigo-500 shrink-0"></i><span>① 接続用QRコードを表示中</span>';
+                els.qrModalStepBadge.classList.add('hidden');
+                els.qrModalDesc.textContent = '2台目の端末の「カメラ読取」ボタンでこのQRコードをスキャンしてください。';
+            }
+            lucide.createIcons({ root: els.qrModalTitle });
+
             els.qrCodeContainer.innerHTML = '';
             try {
                 if (typeof QRCode !== 'undefined') {
@@ -1029,8 +1038,8 @@
                     els.remoteSdpInput.value = '';
 
                     if (autoOpenQrAfterAnswer) {
-                        showToast('応答QRコードを生成しました！相手のカメラでスキャンしてください', 'success');
-                        openQrModal();
+                        showToast('応答QRコードを生成しました！1台目のカメラでスキャンしてください', 'success');
+                        openQrModal('answer');
                     } else {
                         showToast('応答コードを生成しました！左欄のコードを1台目の端末へ返してください', 'success');
                     }
@@ -1902,7 +1911,7 @@
 
         els.createOfferBtn.addEventListener('click', createOfferCode);
         els.acceptSdpBtn.addEventListener('click', () => acceptRemoteCode(false));
-        els.showQrBtn.addEventListener('click', openQrModal);
+        els.showQrBtn.addEventListener('click', () => openQrModal('offer'));
         els.closeQrModal.addEventListener('click', () => els.qrModal.classList.add('hidden'));
         els.qrModal.addEventListener('click', (e) => {
             if (e.target === els.qrModal) els.qrModal.classList.add('hidden');
