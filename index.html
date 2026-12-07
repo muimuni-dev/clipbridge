@@ -117,7 +117,7 @@
                     <h1 class="font-bold text-base sm:text-lg tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
                         ClipBridge
                         <span class="text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Win ⇄ Mac ⇄ iOS ⇄ Android</span>
-                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R10</span>
+                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R11</span>
                     </h1>
                     <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">QR超圧縮・複数台同時リンク・自動送信・30秒消滅・テキスト整形搭載</p>
                 </div>
@@ -437,15 +437,15 @@
     <!-- フッター -->
     <footer class="py-4 px-4 text-center text-xs text-slate-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
         <span>Windows・Mac・iOS・Android対応 / QR超圧縮・複数台同時リンク・自動送信・30秒消滅・検索搭載</span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R10</span>
+        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R11</span>
     </footer>
 
     <script>
         /**
          * ClipBridge - Multi-Device Automated Cross-OS Clipboard & File Sync Application
-         * Version: Ver.20261207-R10 (Clear Offer/Answer QR Modal Guidance)
+         * Version: Ver.20261207-R11 (Fix SyntaxError in createOfferCode)
          */
-        const APP_VERSION = 'Ver.20261207-R10';
+        const APP_VERSION = 'Ver.20261207-R11';
         const PINNED_STORAGE_KEY = 'clipbridge_pinned_items_v1';
         const CHUNK_SIZE = 16384;
 
@@ -938,6 +938,16 @@
                 const offer = await peerObj.rtc.createOffer();
                 await peerObj.rtc.setLocalDescription(offer);
                 await waitForIceGathering(peerObj.rtc);
+
+                els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
+                refreshMultiDeviceUI();
+                showToast('軽量接続コードを発行しました！「QR」または「カメラ読取」で読み込めます', 'info');
+            } catch (err) {
+                console.error('Failed to create offer:', err);
+                showToast('接続コードの生成に失敗しました', 'error');
+            }
+        }
+
         function openQrModal(modalMode = 'offer') {
             const code = els.localSdpOutput.value.trim();
             if (!code) {
