@@ -119,9 +119,9 @@
                     <h1 class="font-bold text-base sm:text-lg tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
                         ClipBridge
                         <span class="text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Win ⇄ Mac ⇄ iOS ⇄ Android</span>
-                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R14</span>
+                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R17</span>
                     </h1>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">QR超圧縮・複数台同時リンク・自動送信・30秒消滅・テキスト整形搭載</p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">Googleアカウント自動同期・QR超圧縮・複数台同時リンク・自動送信搭載</p>
                 </div>
             </div>
 
@@ -169,9 +169,13 @@
                 </div>
 
                 <!-- 接続モード切替タブ -->
-                <div class="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700 self-start md:self-auto">
-                    <button id="mode-manual-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow-sm transition-all">
-                        PC ⇄ スマホ / 別PC 直接接続
+                <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700 self-start md:self-auto">
+                    <button id="mode-google-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow-sm transition-all flex items-center gap-1.5">
+                        <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+                        <span>Googleアカウント同期</span>
+                    </button>
+                    <button id="mode-manual-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all">
+                        QR / 直接P2P接続
                     </button>
                     <button id="mode-local-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all">
                         同端末テスト (タブ間)
@@ -179,29 +183,72 @@
                 </div>
             </div>
 
+            <!-- モード0: Googleアカウント自動同期パネル（QR不要・同アカウント自動リンク） -->
+            <div id="google-sync-panel" class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                <div class="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                                <span>同じGoogleアカウントの端末を自動リンク（QRコード不要）</span>
+                            </h3>
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                同じGoogleアカウント（メールアドレス）と合言葉を各端末で入力すると、QR操作なしで自動的に全端末がつながります。
+                            </p>
+                        </div>
+                        <button id="google-oauth-btn" type="button" class="hidden px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-white border border-slate-300 dark:border-slate-600 text-xs font-medium shadow-sm transition-colors items-center gap-2 shrink-0">
+                            <span class="font-bold text-indigo-500">G</span>
+                            <span>Googleでログイン</span>
+                        </button>
+                    </div>
+
+                    <form id="google-account-sync-form" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end" autocomplete="on">
+                        <div class="sm:col-span-5">
+                            <label for="google-email-input" class="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">Googleアカウント (Gmail等)</label>
+                            <input type="email" id="google-email-input" name="username" autocomplete="username" required placeholder="example@gmail.com"
+                                class="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div class="sm:col-span-4">
+                            <label for="google-pin-input" class="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">同期パスコード (全端末共通)</label>
+                            <input type="password" id="google-pin-input" name="password" autocomplete="current-password" required placeholder="4桁以上の任意の合言葉"
+                                class="w-full px-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div class="sm:col-span-3 flex gap-1.5">
+                            <button type="submit" id="google-sync-connect-btn" class="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-sm transition-colors flex items-center justify-center gap-1.5">
+                                <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+                                <span>自動リンク開始</span>
+                            </button>
+                        </div>
+                    </form>
+                    <p class="text-[10px] text-slate-400 dark:text-slate-500">
+                        💡 Chrome / Safariの「パスワードを保存」を押しておくと、同じGoogleアカウントでログイン中の他端末でも自動入力されて即座に接続できます。
+                    </p>
+                </div>
+            </div>
+
             <!-- モード1: 直接P2P接続（1回スキャン自動接続 ＆ 複数台追加対応） -->
-            <div id="manual-p2p-panel" class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+            <div id="manual-p2p-panel" class="hidden mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <!-- ステップ1: ワンステップ接続QR・招待ID -->
+                    <!-- ステップ1: 接続ID / QR表示側 -->
                     <div class="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">① この端末の接続QR・ID（スキャン1回で完了）</span>
-                            <button id="create-offer-btn" class="px-2.5 py-1 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-600 dark:text-indigo-400 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="接続IDを再発行">
-                                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                            <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">① 1台目の端末 (QR表示・共有)</span>
+                            <button id="create-offer-btn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                                 <span>ID再発行</span>
                             </button>
                         </div>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400">
-                            「QR」を押して相手端末で<strong>1回読み取るだけ</strong>で即接続されます（返送操作は不要です）。
+                            自動発行された接続IDを「QR」で相手カメラに1回映すだけで即座につながります。
                         </p>
                         <div class="flex gap-1.5">
-                            <input type="text" id="local-sdp-output" readonly placeholder="自動接続IDを準備中..." 
+                            <input type="text" id="local-sdp-output" readonly placeholder="接続IDを自動生成中..." 
                                 class="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 focus:outline-none">
-                            <button id="show-qr-btn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1 shrink-0 shadow-sm" title="1回スキャン用QR表示">
+                            <button id="show-qr-btn" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="1回スキャン用QR表示">
                                 <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
-                                <span>QR表示</span>
+                                <span>QR</span>
                             </button>
-                            <button id="share-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="LINE・AirDrop・メール等で招待リンク共有">
+                            <button id="share-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="LINE・AirDrop・メール等で共有">
                                 <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
                                 <span>共有</span>
                             </button>
@@ -211,23 +258,23 @@
                         </div>
                     </div>
 
-                    <!-- ステップ2: 相手端末のQRスキャン・ID入力 -->
+                    <!-- ステップ2: 相手QRスキャン・ID入力側 -->
                     <div class="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">② 相手のQRを読み取る / IDで接続</span>
+                            <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">② 2台目の端末 (カメラ読取・接続)</span>
                             <div class="flex items-center gap-1.5">
-                                <button id="scan-qr-btn" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1 shrink-0 shadow-sm">
+                                <button id="scan-qr-btn" class="px-2.5 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 border border-purple-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0">
                                     <i data-lucide="camera" class="w-3.5 h-3.5"></i>
                                     <span>カメラ読取</span>
                                 </button>
-                                <button id="accept-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-400 border border-purple-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0">
+                                <button id="accept-sdp-btn" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0">
                                     <i data-lucide="link" class="w-3.5 h-3.5"></i>
                                     <span>接続</span>
                                 </button>
                             </div>
                         </div>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400">
-                            「カメラ読取」で相手のQRを映すか、招待リンク・IDを貼り付けて「接続」を押すと即完了します。
+                            「カメラ読取」で相手のQRを映す（またはIDを貼り付けて接続）だけで完了します。
                         </p>
                         <input type="text" id="remote-sdp-input" placeholder="相手の接続ID または 招待URL をペースト..." 
                             class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-purple-500">
@@ -438,16 +485,36 @@
 
     <!-- フッター -->
     <footer class="py-4 px-4 text-center text-xs text-slate-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
-        <span>Windows・Mac・iOS・Android対応 / 1回スキャンP2P接続・複数台同時リンク・自動送信・30秒消滅搭載</span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R14</span>
+        <span>Windows・Mac・iOS・Android対応 / Googleアカウント自動同期・1回スキャンP2P接続・自動送信搭載</span>
+        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R17</span>
     </footer>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 環境にFirebase設定が提供されている場合のみクラウドGoogleログイン同期を有効化
+        window.__clipBridgeCloud = null;
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+            try {
+                const fbApp = initializeApp(JSON.parse(__firebase_config));
+                const fbAuth = getAuth(fbApp);
+                const fbDb = getFirestore(fbApp);
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'clipbridge-default';
+                window.__clipBridgeCloud = { fbAuth, fbDb, appId, GoogleAuthProvider, signInWithPopup, signInWithCustomToken, onAuthStateChanged, collection, addDoc, onSnapshot };
+            } catch (e) {
+                console.warn('Firebase init skipped:', e);
+            }
+        }
+    </script>
 
     <script>
         /**
          * ClipBridge - Multi-Device Automated Cross-OS Clipboard & File Sync Application
-         * Version: Ver.20261207-R14 (Sandbox/Canvas WebSocket SecurityError Guard & Fallback)
+         * Version: Ver.20261207-R17 (Restore state, els & SDP helpers)
          */
-        const APP_VERSION = 'Ver.20261207-R14';
+        const APP_VERSION = 'Ver.20261207-R17';
         const PINNED_STORAGE_KEY = 'clipbridge_pinned_items_v1';
         const CHUNK_SIZE = 16384;
 
@@ -462,32 +529,63 @@
             return atob(b64);
         }
 
-        // --- SDP超圧縮・完全復元エンジン（元のSDPを1文字も損なわず、不要な重複Candidateのみ間引いてDeflate圧縮） ---
-        function pruneSdpCandidates(rawSdp) {
-            const lines = rawSdp.split(/\r?\n/);
-            const result = [];
-            let candidateCount = 0;
+        // --- SDP超圧縮・復元エンジン ---
+        function minifySdp(sdpObj) {
+            const lines = sdpObj.sdp.split(/\r?\n/);
+            let ufrag = '', pwd = '', fp = '', setup = 'actpass';
+            const cands = [];
 
             for (const line of lines) {
-                if (line.startsWith('a=candidate:')) {
-                    // UDPのhostとsrflx候補のみ最大6件保持（TCP候補や冗長候補を省いて大幅軽量化）
+                if (line.startsWith('a=ice-ufrag:')) ufrag = line.slice(12);
+                else if (line.startsWith('a=ice-pwd:')) pwd = line.slice(10);
+                else if (line.startsWith('a=fingerprint:sha-256 ')) fp = line.slice(22);
+                else if (line.startsWith('a=setup:')) setup = line.slice(8);
+                else if (line.startsWith('a=candidate:')) {
                     if (line.includes(' udp ') && (line.includes(' typ host') || line.includes(' typ srflx'))) {
-                        if (candidateCount < 6) {
-                            result.push(line);
-                            candidateCount++;
-                        }
+                        const shortCand = line.slice(12).split(' generation ')[0];
+                        if (!cands.includes(shortCand)) cands.push(shortCand);
                     }
-                } else if (line.trim() !== '') {
-                    result.push(line);
                 }
             }
-            return result.join('\r\n') + '\r\n';
+            return {
+                t: sdpObj.type === 'offer' ? 'o' : 'a',
+                u: ufrag,
+                p: pwd,
+                f: fp,
+                s: setup,
+                c: cands.slice(0, 6)
+            };
+        }
+
+        function expandSdp(minObj) {
+            const type = minObj.t === 'o' ? 'offer' : 'answer';
+            const candLines = (minObj.c || []).map(c => `a=candidate:${c}`).join('\r\n');
+            const sdp = [
+                'v=0',
+                'o=- 1 2 IN IP4 127.0.0.1',
+                's=-',
+                't=0 0',
+                'a=group:BUNDLE 0',
+                'a=msid-semantic: WMS',
+                'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+                'c=IN IP4 0.0.0.0',
+                `a=ice-ufrag:${minObj.u}`,
+                `a=ice-pwd:${minObj.p}`,
+                'a=ice-options:trickle',
+                `a=fingerprint:sha-256 ${minObj.f}`,
+                `a=setup:${minObj.s || (type === 'offer' ? 'actpass' : 'active')}`,
+                'a=mid:0',
+                'a=sctp-port:5000',
+                'a=max-message-size:262144',
+                candLines,
+                ''
+            ].filter(Boolean).join('\r\n');
+            return { type, sdp };
         }
 
         async function encodeCompactCode(sdpObj, osName) {
             const compactObj = {
-                t: sdpObj.type,
-                s: pruneSdpCandidates(sdpObj.sdp),
+                ...minifySdp(sdpObj),
                 o: osName
             };
             const jsonStr = JSON.stringify(compactObj);
@@ -500,33 +598,29 @@
                 const bytes = new Uint8Array(buf);
                 let bin = '';
                 for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-                return 'Z2_' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+                return 'Z1_' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
             }
-            return 'J2_' + btoa(encodeURIComponent(jsonStr));
+            return 'J1_' + btoa(encodeURIComponent(jsonStr));
         }
 
         async function decodeCompactCode(rawCode) {
             const code = rawCode.replace(/\s+/g, '');
-            if (code.startsWith('Z2_')) {
+            if (code.startsWith('Z1_')) {
                 const bin = fromBase64Url(code.slice(3));
                 const bytes = new Uint8Array(bin.length);
                 for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                if (typeof DecompressionStream === 'undefined') {
-                    throw new Error('お使いのブラウザはDecompressionStreamに未対応です');
-                }
                 const ds = new DecompressionStream('deflate-raw');
                 const writer = ds.writable.getWriter();
                 writer.write(bytes);
                 writer.close();
                 const buf = await new Response(ds.readable).arrayBuffer();
                 const parsed = JSON.parse(new TextDecoder().decode(buf));
-                return { sdp: { type: parsed.t, sdp: parsed.s }, os: parsed.o || '別デバイス' };
+                return { sdp: expandSdp(parsed), os: parsed.o || '別デバイス' };
             }
-            if (code.startsWith('J2_')) {
+            if (code.startsWith('J1_')) {
                 const parsed = JSON.parse(decodeURIComponent(fromBase64Url(code.slice(3))));
-                return { sdp: { type: parsed.t, sdp: parsed.s }, os: parsed.o || '別デバイス' };
+                return { sdp: expandSdp(parsed), os: parsed.o || '別デバイス' };
             }
-            // 旧形式との互換維持
             const legacy = JSON.parse(decodeURIComponent(fromBase64Url(code)));
             return { sdp: legacy.sdp, os: legacy.os || '別デバイス' };
         }
@@ -563,9 +657,9 @@
         // --- 状態管理 ---
         const state = {
             os: 'Unknown',
-            mode: 'manual',
+            mode: 'google',
             myPeer: null,
-            myPeerId: '',
+            myPeerId: null,
             peers: [],
             pendingOfferPeer: null,
             bc: null,
@@ -579,7 +673,12 @@
             searchQuery: '',
             filterType: 'all',
             lastKnownClipboardText: '',
-            autoPushTimer: null
+            autoPushTimer: null,
+            googleRoomHash: null,
+            googleSlotIndex: 0,
+            cloudUser: null,
+            cloudUnsubscribe: null,
+            seenCloudIds: new Set()
         };
 
         // --- DOM要素の取得 ---
@@ -588,8 +687,15 @@
             soundToggleBtn: document.getElementById('sound-toggle-btn'),
             pwaInstallBtn: document.getElementById('pwa-install-btn'),
             themeToggle: document.getElementById('theme-toggle'),
+            modeGoogleBtn: document.getElementById('mode-google-btn'),
             modeManualBtn: document.getElementById('mode-manual-btn'),
             modeLocalBtn: document.getElementById('mode-local-btn'),
+            googleSyncPanel: document.getElementById('google-sync-panel'),
+            googleOauthBtn: document.getElementById('google-oauth-btn'),
+            googleAccountSyncForm: document.getElementById('google-account-sync-form'),
+            googleEmailInput: document.getElementById('google-email-input'),
+            googlePinInput: document.getElementById('google-pin-input'),
+            googleSyncConnectBtn: document.getElementById('google-sync-connect-btn'),
             manualP2pPanel: document.getElementById('manual-p2p-panel'),
             localBcPanel: document.getElementById('local-bc-panel'),
             createOfferBtn: document.getElementById('create-offer-btn'),
@@ -598,9 +704,6 @@
             shareSdpBtn: document.getElementById('share-sdp-btn'),
             copySdpBtn: document.getElementById('copy-sdp-btn'),
             qrModal: document.getElementById('qr-modal'),
-            qrModalTitle: document.getElementById('qr-modal-title'),
-            qrModalStepBadge: document.getElementById('qr-modal-step-badge'),
-            qrModalDesc: document.getElementById('qr-modal-desc'),
             closeQrModal: document.getElementById('close-qr-modal'),
             qrCodeContainer: document.getElementById('qr-code-container'),
             qrCopyFallbackBtn: document.getElementById('qr-copy-fallback-btn'),
@@ -817,43 +920,282 @@
             return JSON.parse(new TextDecoder().decode(decryptedBuffer));
         }
 
-        // --- 4. 1回スキャン自動P2P接続（PeerJS WebRTC）＆ 複数台同時リンク管理 ---
-        function generateShortPeerId() {
-            const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-            let rnd = '';
-            for (let i = 0; i < 8; i++) {
-                rnd += chars[Math.floor(Math.random() * chars.length)];
+        // --- 4. 複数台同時接続（マルチデバイス WebRTC ピア管理） ---
+        function createPeerEntry() {
+            const config = {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' }
+                ]
+            };
+            const pc = new RTCPeerConnection(config);
+            const peerObj = {
+                id: Date.now().toString() + Math.random().toString(36).substring(2, 6),
+                rtc: pc,
+                dataChannel: null,
+                remoteOS: '接続中デバイス'
+            };
+
+            pc.oniceconnectionstatechange = () => {
+                if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+                    removePeer(peerObj.id);
+                }
+            };
+
+            pc.ondatachannel = (event) => {
+                attachDataChannel(peerObj, event.channel);
+            };
+
+            return peerObj;
+        }
+
+        function attachDataChannel(peerObj, channel) {
+            peerObj.dataChannel = channel;
+
+            channel.onopen = () => {
+                if (!state.peers.find(p => p.id === peerObj.id)) {
+                    state.peers.push(peerObj);
+                }
+                channel.send(JSON.stringify({
+                    type: 'handshake',
+                    os: state.os
+                }));
+                refreshMultiDeviceUI();
+                showToast(`${peerObj.remoteOS} とのP2P接続が確立しました！`, 'success');
+            };
+
+            channel.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (data.type === 'handshake') {
+                        peerObj.remoteOS = data.os || '別デバイス';
+                        refreshMultiDeviceUI();
+                        return;
+                    }
+                    handleIncomingData(data);
+                } catch (e) {
+                    console.error('Failed to parse incoming message:', e);
+                }
+            };
+
+            channel.onclose = () => {
+                removePeer(peerObj.id);
+            };
+        }
+
+        function removePeer(peerId) {
+            const idx = state.peers.findIndex(p => p.id === peerId);
+            if (idx !== -1) {
+                const removed = state.peers.splice(idx, 1)[0];
+                try { if (removed.rtc) removed.rtc.close(); } catch (e) {}
+                try { if (removed.peerJsConn) removed.peerJsConn.close(); } catch (e) {}
+                refreshMultiDeviceUI();
+                showToast(`${removed.remoteOS} が切断されました`, 'warning');
             }
-            return 'cb-' + rnd;
+        }
+
+        function generateShortPeerId() {
+            const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+            let id = 'cb-';
+            for (let i = 0; i < 8; i++) {
+                id += chars[Math.floor(Math.random() * chars.length)];
+            }
+            return id;
         }
 
         function buildInvitePayload(peerId) {
-            // http/https で公開されている場合はスマホ標準カメラでもそのまま開けるURLを生成
             if (window.location.protocol.startsWith('http')) {
-                const url = new URL(window.location.href);
-                url.search = '';
-                url.hash = '';
+                const url = new URL(window.location.href.split('?')[0]);
                 url.searchParams.set('join', peerId);
                 return url.toString();
             }
-            return 'CB_JOIN:' + peerId;
+            return peerId;
         }
 
-        function extractPeerIdFromInput(raw) {
-            const text = raw.trim();
+        function extractPeerIdFromInput(rawInput) {
+            const text = rawInput.trim();
             if (!text) return null;
-            if (text.startsWith('CB_JOIN:')) {
-                return text.slice(8).trim();
-            }
             try {
-                const parsedUrl = new URL(text);
-                const joinParam = parsedUrl.searchParams.get('join');
-                if (joinParam) return joinParam.trim();
+                if (text.startsWith('http://') || text.startsWith('https://')) {
+                    const u = new URL(text);
+                    const joinId = u.searchParams.get('join');
+                    if (joinId) return joinId.trim();
+                }
             } catch (e) {}
-            if (/^cb-[a-z0-9]{4,16}$/i.test(text)) {
+            if (/^cb-[a-z0-9]{4,24}$/i.test(text)) {
                 return text;
             }
             return null;
+        }
+
+        // --- Googleアカウント自動同期（SHA-256決定論的ルームID ＋ マルチスロットP2Pメッシュ） ---
+        async function computeGoogleRoomHash(email, pin) {
+            const normalized = email.trim().toLowerCase() + '::' + pin.trim();
+            const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
+            const bytes = Array.from(new Uint8Array(digest));
+            return bytes.slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        function registerPeerJsConnection(conn) {
+            const peerObj = {
+                id: conn.peer + '_' + Date.now(),
+                rtc: conn.peerConnection,
+                dataChannel: null,
+                peerJsConn: conn,
+                remoteOS: '同じGoogleアカウント端末'
+            };
+
+            const onOpen = () => {
+                peerObj.dataChannel = {
+                    readyState: 'open',
+                    bufferedAmount: 0,
+                    send: (msg) => conn.send(msg)
+                };
+                if (!state.peers.find(p => p.peerJsConn && p.peerJsConn.peer === conn.peer)) {
+                    state.peers.push(peerObj);
+                }
+                conn.send(JSON.stringify({ type: 'handshake', os: state.os }));
+                refreshMultiDeviceUI();
+                showToast(`${peerObj.remoteOS} と自動リンクしました！`, 'success');
+            };
+
+            if (conn.open) onOpen();
+            else conn.on('open', onOpen);
+
+            conn.on('data', (raw) => {
+                try {
+                    const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                    if (data.type === 'handshake') {
+                        peerObj.remoteOS = data.os || '同じGoogleアカウント端末';
+                        refreshMultiDeviceUI();
+                        return;
+                    }
+                    handleIncomingData(data);
+                } catch (e) {
+                    console.error('PeerJS data parse error:', e);
+                }
+            });
+
+            conn.on('close', () => removePeer(peerObj.id));
+            conn.on('error', () => removePeer(peerObj.id));
+        }
+
+        function connectToPeerById(targetPeerId) {
+            if (!state.myPeer || !targetPeerId || targetPeerId === state.myPeerId) return;
+            if (state.peers.some(p => p.peerJsConn && p.peerJsConn.peer === targetPeerId)) return;
+            try {
+                const conn = state.myPeer.connect(targetPeerId, { reliable: true });
+                registerPeerJsConnection(conn);
+            } catch (e) {
+                console.warn('Direct peer connect failed:', e);
+            }
+        }
+
+        async function startGoogleAccountAutoSync(email, pin) {
+            if (!email || !pin) {
+                showToast('Googleアカウントと同期パスコードを入力してください', 'warning');
+                return;
+            }
+            // パスコードを暗号化合言葉にも自動連動してセキュリティを強化
+            if (!els.encryptionPassphrase.value.trim()) {
+                els.encryptionPassphrase.value = pin;
+                els.encryptionPassphrase.dispatchEvent(new Event('input'));
+            }
+
+            const roomHash = await computeGoogleRoomHash(email, pin);
+            state.googleRoomHash = roomHash;
+            state.googleSlotIndex = 0;
+            updateConnectionUI('connecting', `Googleアカウント (${email}) の端末を検索・自動リンク中...`);
+            claimGoogleAccountSlot(roomHash, 0);
+        }
+
+        function claimGoogleAccountSlot(roomHash, slotIdx) {
+            if (slotIdx > 4) {
+                showToast('同時接続上限（5台）に達しています', 'warning');
+                return;
+            }
+            if (typeof Peer === 'undefined') {
+                showToast('P2Pモジュールの読み込みに失敗しました', 'error');
+                return;
+            }
+            if (state.myPeer) {
+                try { state.myPeer.destroy(); } catch (e) {}
+            }
+
+            const slotPeerId = `cb-ga-${roomHash}-${slotIdx}`;
+            try {
+                const peer = new Peer(slotPeerId, {
+                    debug: 0,
+                    config: {
+                        iceServers: [
+                            { urls: 'stun:stun.l.google.com:19302' },
+                            { urls: 'stun:stun1.l.google.com:19302' }
+                        ]
+                    }
+                });
+                state.myPeer = peer;
+
+                peer.on('open', (id) => {
+                    state.myPeerId = id;
+                    state.googleSlotIndex = slotIdx;
+                    updateConnectionUI('waiting', `Googleアカウント同期待機中 (スロット #${slotIdx + 1}) - 他端末で同じアカウントを入力すると自動接続`);
+                    // すでに待機中の他スロット端末（0 〜 slotIdx-1）へ自動接続
+                    for (let i = 0; i < slotIdx; i++) {
+                        connectToPeerById(`cb-ga-${roomHash}-${i}`);
+                    }
+                });
+
+                peer.on('connection', (conn) => {
+                    registerPeerJsConnection(conn);
+                });
+
+                peer.on('error', (err) => {
+                    if (err.type === 'unavailable-id') {
+                        // すでに他の端末がこのスロットを使っている場合、次のスロットを確保して既存端末へ自動接続
+                        claimGoogleAccountSlot(roomHash, slotIdx + 1);
+                    } else if (err.type !== 'peer-unavailable') {
+                        console.warn('Google sync peer notice:', err.type);
+                    }
+                });
+            } catch (e) {
+                showToast('このプレビュー環境ではWebSocketが制限されています。GitHub Pages公開URLでお試しください', 'warning');
+            }
+        }
+
+        function setupGoogleCloudOAuth() {
+            const cloud = window.__clipBridgeCloud;
+            if (!cloud) return;
+            els.googleOauthBtn.classList.remove('hidden');
+            els.googleOauthBtn.classList.add('flex');
+
+            els.googleOauthBtn.addEventListener('click', async () => {
+                try {
+                    const provider = new cloud.GoogleAuthProvider();
+                    const cred = await cloud.signInWithPopup(cloud.fbAuth, provider);
+                    const user = cred.user;
+                    state.cloudUser = user;
+                    if (user.email) els.googleEmailInput.value = user.email;
+                    updateConnectionUI('connected', `Googleアカウント (${user.email || user.displayName}) でクラウド同期中`);
+                    showToast(`${user.email || 'Googleアカウント'} でログインしました！`, 'success');
+
+                    if (state.cloudUnsubscribe) state.cloudUnsubscribe();
+                    const colRef = cloud.collection(cloud.fbDb, 'artifacts', cloud.appId, 'users', user.uid, 'clips');
+                    state.cloudUnsubscribe = cloud.onSnapshot(colRef, (snap) => {
+                        snap.docChanges().forEach((change) => {
+                            if (change.type === 'added') {
+                                const docData = change.doc.data();
+                                if (!docData || state.seenCloudIds.has(docData.id)) return;
+                                state.seenCloudIds.add(docData.id);
+                                if (docData.senderId !== state.myPeerId) {
+                                    finalizeReceivedClipboard(docData);
+                                }
+                            }
+                        });
+                    }, (err) => console.error('Cloud sync snapshot error:', err));
+                } catch (err) {
+                    console.error('Google sign-in error:', err);
+                    showToast('Googleログインがキャンセルされたか失敗しました', 'warning');
+                }
+            });
         }
 
         function initAutoSignalingPeer(autoJoinTargetId = null) {
@@ -1118,18 +1460,27 @@
 
         function switchMode(newMode) {
             state.mode = newMode;
-            if (newMode === 'manual') {
-                els.modeManualBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow-sm transition-all';
-                els.modeLocalBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all';
-                els.manualP2pPanel.classList.remove('hidden');
-                els.localBcPanel.classList.add('hidden');
+            const inactiveClass = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-1.5';
+            const activeClass = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow-sm transition-all flex items-center gap-1.5';
+
+            els.modeGoogleBtn.className = newMode === 'google' ? activeClass : inactiveClass;
+            els.modeManualBtn.className = newMode === 'manual' ? activeClass : inactiveClass;
+            els.modeLocalBtn.className = newMode === 'local' ? activeClass : inactiveClass;
+
+            els.googleSyncPanel.classList.toggle('hidden', newMode !== 'google');
+            els.manualP2pPanel.classList.toggle('hidden', newMode !== 'manual');
+            els.localBcPanel.classList.toggle('hidden', newMode !== 'local');
+
+            if (newMode === 'google') {
                 if (state.bc) { state.bc.close(); state.bc = null; }
                 refreshMultiDeviceUI();
+            } else if (newMode === 'manual') {
+                if (state.bc) { state.bc.close(); state.bc = null; }
+                if (!state.myPeerId || state.myPeerId.startsWith('cb-ga-')) {
+                    initAutoSignalingPeer();
+                }
+                refreshMultiDeviceUI();
             } else {
-                els.modeLocalBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow-sm transition-all';
-                els.modeManualBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all';
-                els.manualP2pPanel.classList.add('hidden');
-                els.localBcPanel.classList.remove('hidden');
                 initBroadcastChannel();
                 updateConnectionUI('waiting', '別タブの待機中（新しいタブでこのアプリを開いてください）');
             }
@@ -1339,7 +1690,7 @@
                 const packet = await encryptPayloadIfNeeded(payload);
                 const serialized = JSON.stringify(packet);
 
-                if (state.mode === 'manual') {
+                if (state.mode === 'manual' || state.mode === 'google') {
                     const openPeers = state.peers.filter(p => p.dataChannel && p.dataChannel.readyState === 'open');
                     for (const peer of openPeers) {
                         if (serialized.length > CHUNK_SIZE) {
@@ -1348,6 +1699,14 @@
                             peer.dataChannel.send(serialized);
                         }
                         sentCount++;
+                    }
+                    // Googleクラウドログイン中であればFirestoreへも同期送信
+                    if (state.mode === 'google' && state.cloudUser && window.__clipBridgeCloud) {
+                        const cloud = window.__clipBridgeCloud;
+                        state.seenCloudIds.add(payload.id);
+                        const colRef = cloud.collection(cloud.fbDb, 'artifacts', cloud.appId, 'users', state.cloudUser.uid, 'clips');
+                        await cloud.addDoc(colRef, { ...payload, senderId: state.myPeerId, createdAt: Date.now() });
+                        sentCount = Math.max(sentCount, 1);
                     }
                 } else if (state.mode === 'local' && state.bc) {
                     state.bc.postMessage(packet);
@@ -1938,8 +2297,14 @@
             document.documentElement.classList.toggle('light');
         });
 
+        els.modeGoogleBtn.addEventListener('click', () => switchMode('google'));
         els.modeManualBtn.addEventListener('click', () => switchMode('manual'));
         els.modeLocalBtn.addEventListener('click', () => switchMode('local'));
+
+        els.googleAccountSyncForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            startGoogleAccountAutoSync(els.googleEmailInput.value, els.googlePinInput.value);
+        });
 
         els.createOfferBtn.addEventListener('click', createOfferCode);
         els.acceptSdpBtn.addEventListener('click', () => acceptRemoteCode());
@@ -1985,14 +2350,24 @@
         detectOS();
         loadPinnedItems();
         handleSharedTargetParams();
+        setupGoogleCloudOAuth();
 
-        // URLに ?join=cb-xxxx が含まれている場合（スマホ標準カメラ等でスキャンした場合）は自動接続
+        // URLに ?join=cb-xxxx が含まれている場合はQR/直接P2Pモードで自動接続
         const initialParams = new URLSearchParams(window.location.search);
         const autoJoinId = initialParams.get('join');
         if (autoJoinId) {
             window.history.replaceState({}, document.title, window.location.pathname);
+            switchMode('manual');
+            initAutoSignalingPeer(autoJoinId);
+        } else {
+            switchMode('google');
+            // ブラウザのGoogleパスワードマネージャーが自動入力済みの場合は0.6秒後に自動リンク開始
+            setTimeout(() => {
+                if (els.googleEmailInput.value && els.googlePinInput.value) {
+                    startGoogleAccountAutoSync(els.googleEmailInput.value, els.googlePinInput.value);
+                }
+            }, 600);
         }
-        initAutoSignalingPeer(autoJoinId);
     </script>
 </body>
 </html>
