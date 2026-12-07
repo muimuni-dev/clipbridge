@@ -16,6 +16,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <!-- Html5-QRCode (インアプリQRカメラ読み取り) -->
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- PeerJS (1回スキャン自動WebRTC接続用) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <!-- Google Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
     <script>
@@ -65,21 +67,21 @@
             <div class="w-full flex items-center justify-between gap-2">
                 <h3 id="qr-modal-title" class="font-bold text-base flex items-center gap-2 text-left">
                     <i data-lucide="qr-code" class="w-4 h-4 text-indigo-500 shrink-0"></i>
-                    <span>① 接続用QRコードを表示中</span>
+                    <span>1回スキャン接続用 QRコード</span>
                 </h3>
                 <button id="close-qr-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">
                     <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
-            <div id="qr-modal-step-badge" class="hidden w-full py-2 px-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold">
-                ✅ 相手のQRを読み取りました！あと1ステップで接続完了です
+            <div id="qr-modal-step-badge" class="w-full py-2 px-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-bold">
+                ⚡ 読み取り1回だけで自動接続（返送QRは不要です）
             </div>
             <p id="qr-modal-desc" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                相手端末の「カメラ読取」ボタンでスキャンしてください。
+                相手端末の「カメラ読取」ボタン、またはスマホの標準カメラでスキャンすると即座に接続が完了します。
             </p>
-            <div id="qr-code-container" class="p-5 bg-white rounded-2xl shadow-inner border border-slate-200 flex items-center justify-center min-h-[300px] min-w-[300px]"></div>
+            <div id="qr-code-container" class="p-5 bg-white rounded-2xl shadow-inner border border-slate-200 flex items-center justify-center min-h-[280px] min-w-[280px]"></div>
             <button id="qr-copy-fallback-btn" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors">
-                カメラがない場合はコードをコピーして相手へ送信
+                接続ID / 招待リンクをコピー
             </button>
         </div>
     </div>
@@ -117,7 +119,7 @@
                     <h1 class="font-bold text-base sm:text-lg tracking-tight flex flex-wrap items-center gap-1.5 sm:gap-2">
                         ClipBridge
                         <span class="text-[11px] sm:text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">Win ⇄ Mac ⇄ iOS ⇄ Android</span>
-                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R11</span>
+                        <span id="app-version-badge" class="text-[10px] sm:text-[11px] font-mono font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Ver.20261207-R12</span>
                     </h1>
                     <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">QR超圧縮・複数台同時リンク・自動送信・30秒消滅・テキスト整形搭載</p>
                 </div>
@@ -177,29 +179,29 @@
                 </div>
             </div>
 
-            <!-- モード1: 直接P2P接続（複数台追加対応） -->
+            <!-- モード1: 直接P2P接続（1回スキャン自動接続 ＆ 複数台追加対応） -->
             <div id="manual-p2p-panel" class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <!-- ステップ1: 接続コード発行側 -->
+                    <!-- ステップ1: ワンステップ接続QR・招待ID -->
                     <div class="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">① 1台目の端末 (PC・スマホ)</span>
-                            <button id="create-offer-btn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0">
-                                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                                <span>接続コードを発行</span>
+                            <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">① この端末の接続QR・ID（スキャン1回で完了）</span>
+                            <button id="create-offer-btn" class="px-2.5 py-1 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/25 text-indigo-600 dark:text-indigo-400 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="接続IDを再発行">
+                                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                                <span>ID再発行</span>
                             </button>
                         </div>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400">
-                            「接続コードを発行」を押し、QR表示・共有・コピーで相手端末へ送ります。
+                            「QR」を押して相手端末で<strong>1回読み取るだけ</strong>で即接続されます（返送操作は不要です）。
                         </p>
                         <div class="flex gap-1.5">
-                            <input type="text" id="local-sdp-output" readonly placeholder="ここに軽量接続コードが生成されます..." 
+                            <input type="text" id="local-sdp-output" readonly placeholder="自動接続IDを準備中..." 
                                 class="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 focus:outline-none">
-                            <button id="show-qr-btn" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="QR表示">
+                            <button id="show-qr-btn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors flex items-center gap-1 shrink-0 shadow-sm" title="1回スキャン用QR表示">
                                 <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
-                                <span>QR</span>
+                                <span>QR表示</span>
                             </button>
-                            <button id="share-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="LINE・AirDrop・メール等で共有">
+                            <button id="share-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0" title="LINE・AirDrop・メール等で招待リンク共有">
                                 <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
                                 <span>共有</span>
                             </button>
@@ -209,25 +211,25 @@
                         </div>
                     </div>
 
-                    <!-- ステップ2: 相手からの応答コード入力・カメラ読取 -->
+                    <!-- ステップ2: 相手端末のQRスキャン・ID入力 -->
                     <div class="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">② 相手のコードを読取・貼付</span>
+                            <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">② 相手のQRを読み取る / IDで接続</span>
                             <div class="flex items-center gap-1.5">
-                                <button id="scan-qr-btn" class="px-2.5 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 border border-purple-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0">
+                                <button id="scan-qr-btn" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1 shrink-0 shadow-sm">
                                     <i data-lucide="camera" class="w-3.5 h-3.5"></i>
                                     <span>カメラ読取</span>
                                 </button>
-                                <button id="accept-sdp-btn" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0">
+                                <button id="accept-sdp-btn" class="px-2.5 py-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-400 border border-purple-500/20 text-xs font-medium transition-colors flex items-center gap-1 shrink-0">
                                     <i data-lucide="link" class="w-3.5 h-3.5"></i>
-                                    <span>適用</span>
+                                    <span>接続</span>
                                 </button>
                             </div>
                         </div>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400">
-                            「カメラ読取」で相手のQRを映すと自動で応答コードを生成・QR表示します。
+                            「カメラ読取」で相手のQRを映すか、招待リンク・IDを貼り付けて「接続」を押すと即完了します。
                         </p>
-                        <input type="text" id="remote-sdp-input" placeholder="相手の端末で生成されたコードをここにペースト..." 
+                        <input type="text" id="remote-sdp-input" placeholder="相手の接続ID または 招待URL をペースト..." 
                             class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-purple-500">
                     </div>
                 </div>
@@ -436,16 +438,16 @@
 
     <!-- フッター -->
     <footer class="py-4 px-4 text-center text-xs text-slate-400 dark:text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3">
-        <span>Windows・Mac・iOS・Android対応 / QR超圧縮・複数台同時リンク・自動送信・30秒消滅・検索搭載</span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R11</span>
+        <span>Windows・Mac・iOS・Android対応 / 1回スキャンP2P接続・複数台同時リンク・自動送信・30秒消滅搭載</span>
+        <span class="font-mono text-slate-500 dark:text-slate-400">Ver.20261207-R12</span>
     </footer>
 
     <script>
         /**
          * ClipBridge - Multi-Device Automated Cross-OS Clipboard & File Sync Application
-         * Version: Ver.20261207-R11 (Fix SyntaxError in createOfferCode)
+         * Version: Ver.20261207-R12 (One-Scan Automatic WebRTC Signaling via PeerJS)
          */
-        const APP_VERSION = 'Ver.20261207-R11';
+        const APP_VERSION = 'Ver.20261207-R12';
         const PINNED_STORAGE_KEY = 'clipbridge_pinned_items_v1';
         const CHUNK_SIZE = 16384;
 
@@ -562,6 +564,8 @@
         const state = {
             os: 'Unknown',
             mode: 'manual',
+            myPeer: null,
+            myPeerId: '',
             peers: [],
             pendingOfferPeer: null,
             bc: null,
@@ -662,158 +666,159 @@
         }
 
         // PWAインストールプロンプト
-        let deferredInstallPrompt = null;
-        window.addEventListener('beforeinstallprompt', (e) => {
-            e.preventDefault();
-            deferredInstallPrompt = e;
-            els.pwaInstallBtn.classList.remove('hidden');
-            els.pwaInstallBtn.classList.add('flex');
-        });
-        els.pwaInstallBtn.addEventListener('click', async () => {
-            if (!deferredInstallPrompt) return;
-            deferredInstallPrompt.prompt();
-            const { outcome } = await deferredInstallPrompt.userChoice;
-            if (outcome === 'accepted') {
-                els.pwaInstallBtn.classList.add('hidden');
-                els.pwaInstallBtn.classList.remove('flex');
+        // --- 4. 1回スキャン自動P2P接続（PeerJS WebRTC）＆ 複数台同時リンク管理 ---
+        function generateShortPeerId() {
+            const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+            let rnd = '';
+            for (let i = 0; i < 8; i++) {
+                rnd += chars[Math.floor(Math.random() * chars.length)];
             }
-            deferredInstallPrompt = null;
-        });
-
-        // --- 1. OS判定 ---
-        function detectOS() {
-            const ua = window.navigator.userAgent;
-            const platform = window.navigator.platform || '';
-            const maxTouchPoints = window.navigator.maxTouchPoints || 0;
-
-            if (/iPhone|iPod/.test(ua)) {
-                state.os = 'iOS (iPhone)';
-            } else if (/iPad/.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) {
-                state.os = 'iPadOS';
-            } else if (/Android/.test(ua)) {
-                state.os = 'Android';
-            } else if (ua.indexOf('Win') !== -1) {
-                state.os = 'Windows';
-            } else if (ua.indexOf('Mac') !== -1) {
-                state.os = 'macOS';
-            } else if (ua.indexOf('Linux') !== -1) {
-                state.os = 'Linux';
-            }
-            els.osName.textContent = state.os;
+            return 'cb-' + rnd;
         }
 
-        // --- 2. 通知音・バイブレーション＆トースト通知 ---
-        function playFeedback(type = 'receive') {
-            if (!state.soundEnabled) return;
-            if (navigator.vibrate) {
-                navigator.vibrate(type === 'receive' ? [40, 30, 60] : 25);
+        function buildInvitePayload(peerId) {
+            // http/https で公開されている場合はスマホ標準カメラでもそのまま開けるURLを生成
+            if (window.location.protocol.startsWith('http')) {
+                const url = new URL(window.location.href);
+                url.search = '';
+                url.hash = '';
+                url.searchParams.set('join', peerId);
+                return url.toString();
+            }
+            return 'CB_JOIN:' + peerId;
+        }
+
+        function extractPeerIdFromInput(raw) {
+            const text = raw.trim();
+            if (!text) return null;
+            if (text.startsWith('CB_JOIN:')) {
+                return text.slice(8).trim();
             }
             try {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                const ctx = new AudioCtx();
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-
-                if (type === 'receive') {
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-                    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
-                    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-                    osc.start();
-                    osc.stop(ctx.currentTime + 0.25);
-                } else {
-                    osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(523.25, ctx.currentTime);
-                    gain.gain.setValueAtTime(0.05, ctx.currentTime);
-                    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
-                    osc.start();
-                    osc.stop(ctx.currentTime + 0.12);
-                }
+                const parsedUrl = new URL(text);
+                const joinParam = parsedUrl.searchParams.get('join');
+                if (joinParam) return joinParam.trim();
             } catch (e) {}
-        }
-
-        function showToast(message, type = 'info') {
-            const toast = document.createElement('div');
-            const colors = {
-                info: 'bg-slate-800 text-white border-slate-700',
-                success: 'bg-emerald-600 text-white border-emerald-500',
-                warning: 'bg-amber-600 text-white border-amber-500',
-                error: 'bg-rose-600 text-white border-rose-500'
-            };
-            const icons = {
-                info: 'info',
-                success: 'check-circle',
-                warning: 'alert-triangle',
-                error: 'x-circle'
-            };
-
-            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type]}`;
-            toast.innerHTML = `
-                <i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i>
-                <span>${message}</span>
-            `;
-            els.toastContainer.appendChild(toast);
-            lucide.createIcons({ root: toast });
-
-            requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
-            setTimeout(() => {
-                toast.classList.add('opacity-0', 'translate-y-2');
-                setTimeout(() => toast.remove(), 300);
-            }, 3500);
-        }
-
-        // --- 3. Web Crypto API (AES-256-GCM 合言葉暗号化) ---
-        async function deriveAesKey(passphrase, salt) {
-            const enc = new TextEncoder();
-            const keyMaterial = await crypto.subtle.importKey(
-                'raw', enc.encode(passphrase), { name: 'PBKDF2' }, false, ['deriveKey']
-            );
-            return crypto.subtle.deriveKey(
-                { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-                keyMaterial,
-                { name: 'AES-GCM', length: 256 },
-                false,
-                ['encrypt', 'decrypt']
-            );
-        }
-
-        async function encryptPayloadIfNeeded(payloadObj) {
-            const pass = els.encryptionPassphrase.value.trim();
-            if (!pass) return { encrypted: false, data: payloadObj };
-
-            const salt = crypto.getRandomValues(new Uint8Array(16));
-            const iv = crypto.getRandomValues(new Uint8Array(12));
-            const key = await deriveAesKey(pass, salt);
-            const encoded = new TextEncoder().encode(JSON.stringify(payloadObj));
-            const cipherBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
-
-            return {
-                encrypted: true,
-                salt: btoa(String.fromCharCode(...salt)),
-                iv: btoa(String.fromCharCode(...iv)),
-                cipher: btoa(String.fromCharCode(...new Uint8Array(cipherBuffer)))
-            };
-        }
-
-        async function decryptPayloadIfNeeded(packet) {
-            if (!packet.encrypted) return packet.data;
-            const pass = els.encryptionPassphrase.value.trim();
-            if (!pass) {
-                throw new Error('合言葉が設定されていないため復号できません');
+            if (/^cb-[a-z0-9]{4,16}$/i.test(text)) {
+                return text;
             }
-            const salt = Uint8Array.from(atob(packet.salt), c => c.charCodeAt(0));
-            const iv = Uint8Array.from(atob(packet.iv), c => c.charCodeAt(0));
-            const cipher = Uint8Array.from(atob(packet.cipher), c => c.charCodeAt(0));
-            const key = await deriveAesKey(pass, salt);
-            const decryptedBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
-            return JSON.parse(new TextDecoder().decode(decryptedBuffer));
+            return null;
         }
 
-        // --- 4. 複数台同時接続（マルチデバイス WebRTC ピア管理） ---
+        function initAutoSignalingPeer(autoJoinTargetId = null) {
+            if (typeof Peer === 'undefined') {
+                els.localSdpOutput.placeholder = 'PeerJS読込失敗（手動接続をご利用ください）';
+                return;
+            }
+            if (state.myPeer) {
+                try { state.myPeer.destroy(); } catch (e) {}
+            }
+
+            const newId = generateShortPeerId();
+            els.localSdpOutput.value = '';
+            els.localSdpOutput.placeholder = 'ワンステップ接続IDを発行中...';
+
+            const peer = new Peer(newId, {
+                debug: 0,
+                config: {
+                    iceServers: [
+                        { urls: 'stun:stun.l.google.com:19302' },
+                        { urls: 'stun:stun1.l.google.com:19302' }
+                    ]
+                }
+            });
+            state.myPeer = peer;
+
+            peer.on('open', (id) => {
+                state.myPeerId = id;
+                els.localSdpOutput.value = buildInvitePayload(id);
+                if (autoJoinTargetId) {
+                    connectToPeerById(autoJoinTargetId);
+                }
+            });
+
+            // 相手端末が1回スキャンして接続してきた時の自動受け入れ処理（返送QR不要）
+            peer.on('connection', (conn) => {
+                registerPeerJsConnection(conn);
+            });
+
+            peer.on('error', (err) => {
+                console.warn('PeerJS signaling notice:', err.type, err);
+                if (err.type === 'peer-unavailable') {
+                    showToast('指定された接続IDの端末が見つかりません。QRを再表示してお試しください', 'error');
+                } else if (err.type === 'unavailable-id') {
+                    initAutoSignalingPeer(autoJoinTargetId);
+                }
+            });
+        }
+
+        function connectToPeerById(targetId) {
+            if (!state.myPeer || !state.myPeer.open) {
+                showToast('接続準備中です。1秒後にもう一度お試しください', 'warning');
+                return;
+            }
+            if (targetId === state.myPeerId) {
+                showToast('自分自身のQRコードです。別の端末でスキャンしてください', 'warning');
+                return;
+            }
+            updateConnectionUI('connecting', `相手端末 (${targetId}) へ自動接続中...`);
+            const conn = state.myPeer.connect(targetId, {
+                reliable: true,
+                serialization: 'raw'
+            });
+            registerPeerJsConnection(conn);
+        }
+
+        function registerPeerJsConnection(conn) {
+            const peerObj = {
+                id: conn.peer + '_' + Date.now(),
+                rtc: conn.peerConnection || null,
+                dataChannel: {
+                    get readyState() { return conn.open ? 'open' : 'connecting'; },
+                    get bufferedAmount() { return (conn.dataChannel && conn.dataChannel.bufferedAmount) || 0; },
+                    send: (payloadStr) => conn.send(payloadStr)
+                },
+                remoteOS: '接続中デバイス'
+            };
+
+            conn.on('open', () => {
+                if (!state.peers.find(p => p.id === peerObj.id)) {
+                    state.peers.push(peerObj);
+                }
+                conn.send(JSON.stringify({
+                    type: 'handshake',
+                    os: state.os
+                }));
+                els.qrModal.classList.add('hidden');
+                els.remoteSdpInput.value = '';
+                refreshMultiDeviceUI();
+                showToast('1回スキャンでP2P接続が完了しました！', 'success');
+            });
+
+            conn.on('data', (rawData) => {
+                try {
+                    const str = typeof rawData === 'string' ? rawData : new TextDecoder().decode(rawData);
+                    const data = JSON.parse(str);
+                    if (data.type === 'handshake') {
+                        peerObj.remoteOS = data.os || '別デバイス';
+                        refreshMultiDeviceUI();
+                        return;
+                    }
+                    handleIncomingData(data);
+                } catch (e) {
+                    console.error('Failed to parse incoming PeerJS message:', e);
+                }
+            });
+
+            conn.on('close', () => {
+                removePeer(peerObj.id);
+            });
+
+            conn.on('error', () => {
+                removePeer(peerObj.id);
+            });
+        }
+
         function createPeerEntry() {
             const config = {
                 iceServers: [
@@ -927,24 +932,120 @@
         }
 
         async function createOfferCode() {
+            initAutoSignalingPeer();
+            showToast('新しいワンステップ接続IDを発行しました！', 'info');
+        }
+
+        function openQrModal() {
+            const code = els.localSdpOutput.value.trim();
+            if (!code) {
+                showToast('接続IDを生成中です。少々お待ちください...', 'warning');
+                return;
+            }
+            els.qrCodeContainer.innerHTML = '';
             try {
-                updateConnectionUI('connecting', '軽量接続コードを生成中...');
-                const peerObj = createPeerEntry();
-                state.pendingOfferPeer = peerObj;
+                if (typeof QRCode !== 'undefined') {
+                    new QRCode(els.qrCodeContainer, {
+                        text: code,
+                        width: 260,
+                        height: 260,
+                        colorDark: '#000000',
+                        colorLight: '#ffffff',
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                } else {
+                    els.qrCodeContainer.innerHTML = '<p class="text-xs text-rose-500">QRライブラリの読み込みに失敗しました。下のボタンから直接コピーしてください。</p>';
+                }
+            } catch (e) {
+                els.qrCodeContainer.innerHTML = '<p class="text-xs text-amber-600">QR生成に失敗しました。下の「コピー」ボタンから送信してください。</p>';
+            }
+            els.qrModal.classList.remove('hidden');
+        }
 
-                const dc = peerObj.rtc.createDataChannel('clipbridge', { ordered: true });
-                attachDataChannel(peerObj, dc);
-
-                const offer = await peerObj.rtc.createOffer();
-                await peerObj.rtc.setLocalDescription(offer);
-                await waitForIceGathering(peerObj.rtc);
-
-                els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
-                refreshMultiDeviceUI();
-                showToast('軽量接続コードを発行しました！「QR」または「カメラ読取」で読み込めます', 'info');
+        async function startQrScanner() {
+            if (typeof Html5Qrcode === 'undefined') {
+                showToast('QRスキャナーの読み込みに失敗しました', 'error');
+                return;
+            }
+            els.qrScannerModal.classList.remove('hidden');
+            try {
+                state.html5QrCode = new Html5Qrcode('qr-reader-view');
+                await state.html5QrCode.start(
+                    { facingMode: 'environment' },
+                    { fps: 15, qrbox: { width: 240, height: 240 } },
+                    async (decodedText) => {
+                        await stopQrScanner();
+                        els.remoteSdpInput.value = decodedText.trim();
+                        showToast('QRコードを読み取りました！即座に接続します...', 'success');
+                        await acceptRemoteCode();
+                    },
+                    () => {}
+                );
             } catch (err) {
-                console.error('Failed to create offer:', err);
-                showToast('接続コードの生成に失敗しました', 'error');
+                console.error('Camera start failed:', err);
+                els.qrScannerModal.classList.add('hidden');
+                showToast('カメラを起動できませんでした。カメラ権限を許可するか手動で貼り付けてください', 'error');
+            }
+        }
+
+        async function stopQrScanner() {
+            if (state.html5QrCode) {
+                try {
+                    await state.html5QrCode.stop();
+                    state.html5QrCode.clear();
+                } catch (e) {}
+                state.html5QrCode = null;
+            }
+            els.qrScannerModal.classList.add('hidden');
+        }
+
+        async function acceptRemoteCode() {
+            const raw = els.remoteSdpInput.value.trim();
+            if (!raw) {
+                showToast('相手の接続IDまたは招待URLを入力してください', 'warning');
+                return;
+            }
+
+            // 1回スキャン自動接続ID / URL の場合
+            const targetPeerId = extractPeerIdFromInput(raw);
+            if (targetPeerId) {
+                connectToPeerById(targetPeerId);
+                return;
+            }
+
+            // 旧手動SDPコードが貼り付けられた場合のフォールバック互換
+            try {
+                const parsed = await decodeCompactCode(raw);
+                if (!parsed.sdp) throw new Error('Invalid SDP payload');
+
+                if (parsed.sdp.type === 'offer') {
+                    updateConnectionUI('connecting', '手動応答コードを生成中...');
+                    const peerObj = createPeerEntry();
+                    peerObj.remoteOS = parsed.os || '別デバイス';
+                    state.peers.push(peerObj);
+
+                    await peerObj.rtc.setRemoteDescription(new RTCSessionDescription(parsed.sdp));
+                    const answer = await peerObj.rtc.createAnswer();
+                    await peerObj.rtc.setLocalDescription(answer);
+                    await waitForIceGathering(peerObj.rtc);
+
+                    els.localSdpOutput.value = await encodeCompactCode(peerObj.rtc.localDescription, state.os);
+                    els.remoteSdpInput.value = '';
+                    showToast('手動応答コードを生成しました！1台目の端末へ返してください', 'success');
+                } else if (parsed.sdp.type === 'answer') {
+                    if (!state.pendingOfferPeer) {
+                        showToast('先に接続コードを発行してください', 'warning');
+                        return;
+                    }
+                    state.pendingOfferPeer.remoteOS = parsed.os || '別デバイス';
+                    await state.pendingOfferPeer.rtc.setRemoteDescription(new RTCSessionDescription(parsed.sdp));
+                    state.pendingOfferPeer = null;
+                    els.remoteSdpInput.value = '';
+                    refreshMultiDeviceUI();
+                }
+            } catch (err) {
+                console.error('Failed to process remote code:', err);
+                showToast('接続IDまたは招待URLの形式が正しくありません', 'error');
             }
         }
 
@@ -1920,8 +2021,8 @@
         els.modeLocalBtn.addEventListener('click', () => switchMode('local'));
 
         els.createOfferBtn.addEventListener('click', createOfferCode);
-        els.acceptSdpBtn.addEventListener('click', () => acceptRemoteCode(false));
-        els.showQrBtn.addEventListener('click', () => openQrModal('offer'));
+        els.acceptSdpBtn.addEventListener('click', () => acceptRemoteCode());
+        els.showQrBtn.addEventListener('click', () => openQrModal());
         els.closeQrModal.addEventListener('click', () => els.qrModal.classList.add('hidden'));
         els.qrModal.addEventListener('click', (e) => {
             if (e.target === els.qrModal) els.qrModal.classList.add('hidden');
@@ -1963,6 +2064,14 @@
         detectOS();
         loadPinnedItems();
         handleSharedTargetParams();
+
+        // URLに ?join=cb-xxxx が含まれている場合（スマホ標準カメラ等でスキャンした場合）は自動接続
+        const initialParams = new URLSearchParams(window.location.search);
+        const autoJoinId = initialParams.get('join');
+        if (autoJoinId) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        initAutoSignalingPeer(autoJoinId);
     </script>
 </body>
 </html>
